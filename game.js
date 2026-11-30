@@ -77,6 +77,12 @@
 
   // ---- world / state ----
   var W = 0, H = 0, groundY = 0, brickW = 20, brickH = 15;
+  // SW/SH = màn hình. Đấu máy: thế giới = màn hình (VS=1). Đấu online: thế giới có
+  // kích thước CỐ ĐỊNH của sim.js để hai máy khác cỡ thấy cùng một trận; vẽ bằng
+  // phép co (VS) + dời (VX, VY) sao cho mặt đất trùng vị trí như chế độ đấu máy.
+  var SW = 0, SH = 0, VS = 1, VX = 0, VY = 0;
+  var SIM = window.CastleSim ? window.CastleSim(RULES) : null;
+  var TNOW = 0;               // đồng hồ hoạt ảnh (giây)
   var S = null; // game state
 
   function rand(a, b) { return a + Math.random() * (b - a); }
@@ -84,15 +90,25 @@
 
   // ---------- layout / resize ----------
   function resize() {
-    W = window.innerWidth; H = window.innerHeight;
-    cv.width = Math.floor(W * DPR); cv.height = Math.floor(H * DPR);
-    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    SW = window.innerWidth; SH = window.innerHeight;
+    cv.width = Math.floor(SW * DPR); cv.height = Math.floor(SH * DPR);
+    cv.style.width = SW + 'px'; cv.style.height = SH + 'px';
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    groundY = H - clamp(Math.round(H * 0.2), 140, 210);
-    brickW = clamp(Math.round(W * 0.055), 16, 30);
-    brickH = Math.round(brickW * 0.72);
+    var gyScreen = SH - clamp(Math.round(SH * 0.2), 140, 210);
+    if (S && S.online && SIM) {
+      var Wd = SIM.WORLD;
+      W = Wd.W; H = Wd.H; groundY = Wd.gy; brickW = Wd.bw; brickH = Wd.bh;
+      VS = Math.min(SW / W, (gyScreen - 60) / 230);
+      VX = (SW - W * VS) / 2; VY = gyScreen - groundY * VS;
+    } else {
+      W = SW; H = SH; VS = 1; VX = 0; VY = 0;
+      groundY = gyScreen;
+      brickW = clamp(Math.round(W * 0.055), 16, 30);
+      brickH = Math.round(brickW * 0.72);
+    }
     if (S) layoutCastles();
   }
+  function toWorld(cx, cy) { return { x: (cx - VX) / VS, y: (cy - VY) / VS }; }
 
   // castle: { side, cols:[{x, bricks:[{hp,y,vy,flash}]}], total }
   function buildCastle(side) {
@@ -159,10 +175,12 @@
     b.hp -= dmg; b.flash = 0.12;
     if (b.hp <= 0) { col.bricks.splice(0, 1); debris(col.x + brickW / 2, groundY - brickH / 2, castle.side === 'L' ? '#8fb7ff' : '#ffb08f', 6); }
   }
-  function frontColumn(castle) { // nearest alive column to the enemy (inner side)
-    var cols = castle.cols, n = cols.length;
-    if (castle.side === 'R') { for (var i = 0; i < n; i++) if (cols[i].bricks.length) return i; }
-    else { for (var j = n - 1; j >= 0; j--) if (cols[j].bricks.length) return j; }
+  // Cột còn gạch gần địch nhất. Cả hai lâu đài xếp cột từ NGOÀI vào TRONG (chỉ số
+  // n-1 sát giữa sân). Bản cũ lấy cột 0 cho lâu đài phải = cột NGOÀI CÙNG, nên lính
+  // của người chơi đi xuyên lâu đài địch để đánh bức tường xa nhất.
+  function frontColumn(castle) {
+    var cols = castle.cols;
+    for (var j = cols.length - 1; j >= 0; j--) if (cols[j].bricks.length) return j;
     return -1;
   }
 
@@ -181,7 +199,8 @@
     var t = RULES.scaleUnit(UNIT_TYPES[type], lv);   // cấp quân: chỉ máu & sát thương
     var dir = side === 'L' ? 1 : -1;
     var x = side === 'L' ? (S.left.innerEdge + 8) : (S.right.innerEdge - 8);
-    S.units.push({ side: side, type: type, t: t, x: x, y: groundY - t.r, hp: t.hp, hpMax: t.hp, dir: dir, cd: 0, bob: rand(0, 6.28) });
+    S.units.push({ side: side, type: type, t: t, x: x, y: groundY - t.r, hp: t.hp, hpMax: t.hp, dir: dir, cd: 0, bob: rand(0, 6.28),
+      walk: rand(0, 6.28), atkT: 9, hurt: 0, lastHp: t.hp, px: x, moving: true, born: 0 });
   }
   function fireCannon(side, tx, ty) {
     var src = side === 'L' ? S.cannonP : S.cannonE;
@@ -223,11 +242,12 @@
     if (!S.running || S.over) return;
     if (S.cannonCd > 0) { flashHint('Đại bác đang hồi…'); return; }
     if (a.x < W * 0.4) { flashHint('Chạm/kéo phía địch (bên phải) để bắn 💥'); return; }
+    if (S.online) { netSend('fire', { x: Math.round(netX(a.x) * 10) / 10, y: Math.round(a.y * 10) / 10 }); S.cannonCd = CANNON_CD; return; }
     fireCannon('L', a.x, a.y);
     S.cannonCd = CANNON_CD;
   }
-  cv.addEventListener('pointerdown', function (e) { e.preventDefault(); aimStart(e.clientX, e.clientY); });
-  cv.addEventListener('pointermove', function (e) { if (S && S.aim) { e.preventDefault(); aimMove(e.clientX, e.clientY); } });
+  cv.addEventListener('pointerdown', function (e) { e.preventDefault(); var p = toWorld(e.clientX, e.clientY); aimStart(p.x, p.y); });
+  cv.addEventListener('pointermove', function (e) { if (S && S.aim) { e.preventDefault(); var p = toWorld(e.clientX, e.clientY); aimMove(p.x, p.y); } });
   window.addEventListener('pointerup', function (e) { aimEnd(); });
   cv.addEventListener('pointercancel', function () { if (S) S.aim = null; });
 
@@ -241,7 +261,9 @@
     CARD_ORDER.forEach(function (key) {
       var t = UNIT_TYPES[key];
       var el = document.createElement('div'); el.className = 'card';
-      el.innerHTML = '<div class="ic">' + t.ic + '</div><div class="nm">' + t.name + '</div><div class="cost">⚡' + t.cost + '</div><div class="cd"></div>';
+      el.innerHTML = (window.CastleSprites ? '<canvas class="ic spr" width="96" height="76"></canvas>' : '<div class="ic">' + t.ic + '</div>') +
+        '<div class="nm">' + t.name + '</div><div class="cost">⚡' + t.cost + '</div><div class="cd"></div>';
+      el._spr = el.querySelector('canvas.spr');
       el.addEventListener('pointerdown', function (e) { e.preventDefault(); tryDeploy(key); });
       host.appendChild(el);
       S.cardEls[key] = el;
@@ -253,7 +275,7 @@
     var t = UNIT_TYPES[key];
     if (S.energy < t.cost) { flashHint('Chưa đủ năng lượng ⚡'); return; }
     S.energy -= t.cost;
-    spawnUnit('L', key);
+    if (S.online) netSend('deploy', { k: key }); else spawnUnit('L', key);
     sfx('deploy');
     S.cardEls[key].animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 200 });
   }
@@ -295,21 +317,9 @@
     if (S.comboTmr > 0) { S.comboTmr -= dt; if (S.comboTmr <= 0) S.combo = 0; }
     if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 24);
     updateAI(dt);
+    settleBricks(dt);
+    animUnits(dt);
 
-    // ---- bricks settle (collapse) ----
-    [S.left, S.right].forEach(function (c) {
-      c.cols.forEach(function (col) {
-        for (var j = 0; j < col.bricks.length; j++) {
-          var b = col.bricks[j];
-          var target = groundY - (j + 1) * brickH;
-          if (b.y < target - 0.5) {
-            b.vy += GRAV * dt; b.y += b.vy * dt;
-            if (b.y >= target) { b.y = target; if (b.vy > 200) { puff(col.x + brickW / 2, target + brickH / 2, '#00000030', 3, 40); } b.vy = 0; }
-          } else { b.y = target; b.vy = 0; }
-          if (b.flash > 0) b.flash -= dt;
-        }
-      });
-    });
 
     // ---- cannonballs ----
     for (var i = S.balls.length - 1; i >= 0; i--) {
@@ -334,7 +344,7 @@
     // ---- units ----
     for (var u = S.units.length - 1; u >= 0; u--) {
       var un = S.units[u];
-      if (un.hp <= 0) { puff(un.x, un.y, un.t.col, 10, 160); floatText(un.x, un.y - un.t.r, '✕', '#fff'); S.units.splice(u, 1); continue; }
+      if (un.hp <= 0) { killUnit(un); S.units.splice(u, 1); continue; }
       un.cd = Math.max(0, un.cd - dt); un.bob += dt * 8;
       var enemyCastle = un.side === 'L' ? S.right : S.left;
 
@@ -344,7 +354,7 @@
         var acx = afi >= 0 ? (un.side === 'L' ? enemyCastle.cols[afi].x : enemyCastle.cols[afi].x + brickW) : (un.side === 'L' ? W : 0);
         if (Math.abs(acx - un.x) <= un.t.range && afi >= 0) {
           if (un.cd <= 0) {
-            un.cd = un.t.atkCd;
+            un.cd = un.t.atkCd; un.atkT = 0;
             var acol = enemyCastle.cols[afi];
             var ty2 = acol.bricks.length ? acol.bricks[acol.bricks.length - 1].y : groundY - brickH;
             lobBomb(un, acol.x + brickW / 2, ty2 + brickH / 2);
@@ -365,7 +375,7 @@
       if (foe && foeDist <= reach) {
         // engage foe
         if (un.cd <= 0) {
-          un.cd = un.t.atkCd;
+          un.cd = un.t.atkCd; un.atkT = 0;
           if (un.t.kind === 'ranged') shootArrow(un, foe.x, foe.y);
           else { foe.hp -= un.t.dmg; puff((un.x + foe.x) / 2, un.y, '#fff2', 4, 60); }
         }
@@ -376,7 +386,7 @@
         var distCastle = (castleFrontX - un.x) * un.dir;
         if (distCastle <= reach && fi >= 0) {
           if (un.cd <= 0) {
-            un.cd = un.t.atkCd;
+            un.cd = un.t.atkCd; un.atkT = 0;
             if (un.t.kind === 'ranged') { var col = enemyCastle.cols[fi]; shootArrowAtCastle(un, col.x + brickW / 2, col.bricks.length ? col.bricks[col.bricks.length - 1].y + brickH / 2 : groundY); }
             else { damageColumnBase(enemyCastle, fi, un.t.dmg); puff(castleFrontX, groundY - brickH, '#fff3', 5, 70); }
           }
@@ -404,13 +414,7 @@
       if (hitUnit || ar.y >= groundY || ar.x < -20 || ar.x > W + 20 || ar.life <= 0) S.arrows.splice(a, 1);
     }
 
-    // ---- particles / floats ----
-    for (var p = S.parts.length - 1; p >= 0; p--) {
-      var pt = S.parts[p]; pt.life -= dt; if (pt.g) pt.vy += GRAV * 0.6 * dt;
-      pt.x += pt.vx * dt; pt.y += pt.vy * dt;
-      if (pt.life <= 0) S.parts.splice(p, 1);
-    }
-    for (var f = S.floats.length - 1; f >= 0; f--) { var fl = S.floats[f]; fl.life -= dt; fl.y -= 30 * dt; if (fl.life <= 0) S.floats.splice(f, 1); }
+    stepFx(dt);
 
     // ---- win check ----
     var hpL = castleHP(S.left), hpR = castleHP(S.right);
@@ -430,6 +434,51 @@
         flashHint('⏱️ HIỆP PHỤ x3 ⚡ — mất gạch trước là thua!');
       } else endGame(tr, false);
     }
+  }
+
+  // ---- dùng chung cho đấu máy + online: gạch rơi, hạt, chữ nổi, hoạt ảnh lính ----
+  function settleBricks(dt) {
+    [S.left, S.right].forEach(function (c) {
+      c.cols.forEach(function (col) {
+        for (var j = 0; j < col.bricks.length; j++) {
+          var b = col.bricks[j];
+          var target = groundY - (j + 1) * brickH;
+          if (b.y < target - 0.5) {
+            b.vy += GRAV * dt; b.y += b.vy * dt;
+            if (b.y >= target) { b.y = target; if (b.vy > 200) { puff(col.x + brickW / 2, target + brickH / 2, '#00000030', 3, 40); } b.vy = 0; }
+          } else { b.y = target; b.vy = 0; }
+          if (b.flash > 0) b.flash -= dt;
+        }
+      });
+    });
+  }
+  function stepFx(dt) {
+    for (var p = S.parts.length - 1; p >= 0; p--) {
+      var pt = S.parts[p]; pt.life -= dt; if (pt.g) pt.vy += GRAV * 0.6 * dt;
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+      if (pt.life <= 0) S.parts.splice(p, 1);
+    }
+    for (var f = S.floats.length - 1; f >= 0; f--) { var fl = S.floats[f]; fl.life -= dt; fl.y -= 30 * dt; if (fl.life <= 0) S.floats.splice(f, 1); }
+    for (var d = S.dead.length - 1; d >= 0; d--) { S.dead[d].t += dt * 1.5; if (S.dead[d].t >= 1) S.dead.splice(d, 1); }
+  }
+  // Hoạt ảnh: pha bước chân, thời gian từ đòn gần nhất, nháy khi trúng đòn.
+  // Đấu máy tự suy "đang đi"/"trúng đòn" từ vị trí và máu; online thì applyNet đặt sẵn.
+  function animUnits(dt) {
+    for (var i = 0; i < S.units.length; i++) {
+      var un = S.units[i];
+      if (!S.online) {
+        un.moving = Math.abs(un.x - un.px) > 0.01; un.px = un.x;
+        if (un.hp < un.lastHp - 1e-6) un.hurt = 1;
+        un.lastHp = un.hp;
+      }
+      if (un.moving) un.walk += dt * (un.type === 'giant' ? 6.5 : un.type === 'rusher' ? 10 : 9);
+      un.atkT += dt; un.born += dt;
+      if (un.hurt > 0) un.hurt = Math.max(0, un.hurt - dt * 6);
+    }
+  }
+  function killUnit(un) {
+    puff(un.x, groundY - un.t.r, un.t.col, 12, 170);
+    S.dead.push({ type: un.type, side: un.side, x: un.x, dir: un.dir, s: unitScale(un), t: 0 });
   }
 
   function bricks(c) { var n = 0; for (var i = 0; i < c.cols.length; i++) n += c.cols[i].bricks.length; return n; }
@@ -486,7 +535,21 @@
   }
   function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
+  var SPR_H = { knight: 35, rusher: 41, archer: 33, bomber: 34, giant: 48 };
+  function unitScale(un) { return un.t.r / 13; }
   function drawUnit(un) {
+    if (window.CastleSprites) {
+      var s = unitScale(un);
+      // vừa ra quân: bật lên từ mặt đất
+      var pop = un.born < 0.25 ? 0.6 + 0.4 * Math.sin(un.born / 0.25 * Math.PI / 2) : 1;
+      CastleSprites.draw(ctx, un.type, { x: un.x, y: groundY, s: s * pop, dir: un.dir, team: un.side, walk: un.walk, moving: un.moving,
+        atk: un.atkT, hurt: un.hurt, t: TNOW + un.bob });
+      var bw = 13 * s + 6, top = groundY - SPR_H[un.type] * s - 7, hpf = clamp(un.hp / un.hpMax, 0, 1);
+      ctx.fillStyle = '#0008'; ctx.fillRect(un.x - bw / 2 - 1, top - 1, bw + 2, 5);
+      ctx.fillStyle = un.side === 'L' ? (hpf > 0.4 ? '#7fe08a' : '#ffce54') : (hpf > 0.4 ? '#ff7a6b' : '#ffb35c');
+      ctx.fillRect(un.x - bw / 2, top, bw * hpf, 3);
+      return;
+    }
     var bobY = Math.sin(un.bob) * 2;
     var x = un.x, y = un.y + bobY, r = un.t.r;
     // shadow
@@ -507,16 +570,17 @@
 
   function render() {
     ctx.save();
-    if (S && S.shake > 0.3) ctx.translate(rand(-S.shake, S.shake), rand(-S.shake, S.shake));
-    // sky
-    var g = ctx.createLinearGradient(0, 0, 0, H);
+    // sky (toạ độ màn hình — phủ kín cả khi thế giới online hẹp hơn màn hình)
+    var g = ctx.createLinearGradient(0, 0, 0, SH);
     g.addColorStop(0, '#8fd3ff'); g.addColorStop(0.7, '#bfe9ff'); g.addColorStop(1, '#e7f7e0');
-    ctx.fillStyle = g; ctx.fillRect(-20, -20, W + 40, H + 40);
+    ctx.fillStyle = g; ctx.fillRect(-20, -20, SW + 40, SH + 40);
+    if (S && S.shake > 0.3) ctx.translate(rand(-S.shake, S.shake), rand(-S.shake, S.shake));
+    ctx.translate(VX, VY); ctx.scale(VS, VS);
     // distant hills
     ctx.fillStyle = '#a7d7a0'; hill(0.2, 0.62); hill(0.55, 0.66); hill(0.85, 0.6);
     // ground
-    ctx.fillStyle = '#6bbf59'; ctx.fillRect(-20, groundY, W + 40, H - groundY + 40);
-    ctx.fillStyle = '#5aa84a'; ctx.fillRect(-20, groundY, W + 40, 6);
+    ctx.fillStyle = '#6bbf59'; ctx.fillRect(-2000, groundY, W + 4000, 4000);
+    ctx.fillStyle = '#5aa84a'; ctx.fillRect(-2000, groundY, W + 4000, 6);
 
     if (S) {
       drawCastle(S.left, '#3aa0ff');
@@ -524,7 +588,10 @@
       // cannons (player barrel tracks the aim / last shot)
       var pAng = S.aim ? Math.atan2(S.aim.y - S.cannonP.y, S.aim.x - S.cannonP.x) : (S.aimAngle != null ? S.aimAngle : -0.85);
       drawCannon(S.cannonP, '#2b7fe0', S.cannonCd > 0, pAng);
-      drawCannon(S.cannonE, '#c23030', false, -2.25);
+      drawCannon(S.cannonE, '#c23030', false, S.aimAngleE != null ? S.aimAngleE : -2.25);
+      if (window.CastleSprites) S.dead.forEach(function (d) {
+        CastleSprites.draw(ctx, d.type, { x: d.x, y: groundY, s: d.s, dir: d.dir, team: d.side, walk: 0, moving: false, atk: 9, dead: d.t, t: TNOW });
+      });
       S.units.forEach(drawUnit);
       if (S.aim && S.running && !S.over) drawAimPreview();
       // arrows
@@ -584,8 +651,9 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.4)';
     ctx.font = '900 16px -apple-system,sans-serif'; ctx.fillStyle = '#fff';
     var sTxt = '⭐ ' + S.score;
-    ctx.strokeText(sTxt, W / 2, 52); ctx.fillText(sTxt, W / 2, 52);
-    if (S.combo >= 2) { ctx.font = '900 13px -apple-system,sans-serif'; ctx.fillStyle = '#ffce54'; var cTxt = 'COMBO x' + S.combo + ' 🔥'; ctx.strokeText(cTxt, W / 2, 73); ctx.fillText(cTxt, W / 2, 73); }
+    if (S.online) { drawNetHud(); return; }
+    ctx.strokeText(sTxt, SW / 2, 52); ctx.fillText(sTxt, SW / 2, 52);
+    if (S.combo >= 2) { ctx.font = '900 13px -apple-system,sans-serif'; ctx.fillStyle = '#ffce54'; var cTxt = 'COMBO x' + S.combo + ' 🔥'; ctx.strokeText(cTxt, SW / 2, 73); ctx.fillText(cTxt, SW / 2, 73); }
     ctx.textAlign = 'left'; ctx.font = '800 12px -apple-system,sans-serif'; ctx.fillStyle = '#ffffffdd';
     ctx.strokeText('MÀN ' + S.level, 10, 52); ctx.fillText('MÀN ' + S.level, 10, 52);
   }
@@ -604,12 +672,304 @@
     for (var k in S.cardEls) { var t = UNIT_TYPES[k]; S.cardEls[k].classList.toggle('disabled', S.energy < t.cost); }
   }
 
+
+  // ═════════════════════════ ĐẤU ONLINE 1v1 ═════════════════════════
+  // Server (server/room.js, 30Hz) là nguồn chân lý. Client chỉ: gửi lệnh, áp state,
+  // vẽ mượt. Mỗi người LUÔN thấy lâu đài mình bên trái: người ngồi ghế 'R' của
+  // server được lật toạ độ x (x' = W - x) và đổi tên bên — nên toàn bộ phần vẽ
+  // của chế độ đấu máy dùng lại nguyên vẹn, "L" ở client luôn là "tôi".
+  var NET = null;   // { room, side, st, phase, units:{}, balls:{}, arrows:{}, searchT, gotEnd }
+  var PVP_W = parseInt(lsGet('cb_pvp_w', '0'), 10) || 0, PVP_L = parseInt(lsGet('cb_pvp_l', '0'), 10) || 0;
+  function netFlip() { return NET && NET.side === 'R'; }
+  function netX(x) { return netFlip() ? SIM.WORLD.W - x : x; }               // server ⇄ client (tự nghịch đảo)
+  function netSide(sd) { return netFlip() ? (sd === 'L' ? 'R' : 'L') : sd; }  // server → client
+  function netSend(n, d) { if (NET && NET.room) NET.room.send(n, d); }
+  function oppSide() { return NET.side === 'L' ? 'R' : 'L'; }
+  var matchOv = document.getElementById('matchOv'), matchTxt = document.getElementById('matchTxt'),
+    matchSub = document.getElementById('matchSub'), inviteRow = document.getElementById('inviteRow');
+  function playerName() {
+    var el = document.getElementById('nameIn');
+    var n = (el && el.value || '').trim().slice(0, 16);
+    if (n) lsSet('cb_name', n);
+    return n || lsGet('cb_name', '') || ('Lính ' + (100 + Math.floor(Math.random() * 900)));
+  }
+
+  function newOnlineGame() {
+    S = {
+      online: true, running: false, over: false, time: RULES.ROUND, energy: RULES.START_ENERGY, overtime: false, finalRush: false,
+      cannonCd: 0, shake: 0, left: buildCastle('L'), right: buildCastle('R'),
+      units: [], balls: [], arrows: [], parts: [], floats: [], dead: [],
+      level: 'ONLINE', mode: 'online', lv: RULES.matchLevels('standard', null, 1),
+      score: 0, combo: 0, comboTmr: 0, aim: null, aimAngle: null, hpL: 1, hpR: 1, cardEls: null, result: null
+    };
+    NET.units = {}; NET.balls = {}; NET.arrows = {}; NET.gotEnd = false;
+    document.body.classList.add('online');
+    resize();
+    buildCards();
+  }
+
+  function startOnline(code) {
+    if (!window.ArcadeGame || !ArcadeGame.rooms) {
+      if (window.CastleEconomy) CastleEconomy.toast('Cần kết nối mạng để đấu online'); else flashHint('Cần kết nối mạng để đấu online');
+      return;
+    }
+    initAudio();
+    document.getElementById('startOv').classList.remove('show');
+    document.getElementById('endOv').classList.remove('show');
+    NET = { room: null, side: null, st: null, phase: 'connect', units: {}, balls: {}, arrows: {}, searchT: 0, code: code || null };
+    showMatch(code ? 'ĐANG VÀO PHÒNG ' + code + '…' : 'ĐANG TÌM ĐỐI THỦ…', 'Kết nối máy chủ…');
+    var my = NET, name = playerName();
+    var p = code ? ArcadeGame.rooms.join(code, name) : ArcadeGame.rooms.quick('pvp', name);
+    p.then(function (room) {
+      if (NET !== my) { room.close(); return; }          // đã huỷ trong lúc nối
+      my.room = room;
+      room.onState(function (st) { if (NET === my) applyNet(st); });
+      room.onEvent('fx', function (list) { if (NET === my) netFx(list); });
+      room.onEvent('go', function () { if (NET === my) { flashHint('ĐÁNH! ⚔️'); sfx('fire'); } });
+      room.onEvent('emote', function (d) { if (NET === my && S) floatText(netSide(d.s) === 'L' ? W * 0.25 : W * 0.75, groundY - 190, EMOTE[d.e] || '👋', '#fff'); });
+      room.onStatus(function (s) { if (NET === my && s === 'reconnecting') flashHint('Mất mạng — đang nối lại…'); });
+      room.onError(function (e) { if (NET === my && e.code !== 'RATE_LIMITED') netAbort('Lỗi kết nối: ' + e.code); });
+      inviteRow.style.display = 'flex';
+      document.getElementById('inviteCode').textContent = room.code;
+      my.url = room.url;
+      if (window.ArcadeGame.track) ArcadeGame.track('pvp_queue', { code: !!code });
+    }).catch(function (e) {
+      if (NET !== my) return;
+      netAbort(String(e && e.message || e) === 'ROOM_NOT_FOUND' ? 'Phòng không còn — thử tìm trận mới' :
+        String(e && e.message || e) === 'ROOM_FULL' || String(e && e.message || e) === 'ROOM_LOCKED' ? 'Phòng đã đủ người' : 'Không kết nối được máy chủ');
+    });
+  }
+  function showMatch(title, sub) {
+    matchTxt.textContent = title; matchSub.textContent = sub || '';
+    inviteRow.style.display = 'none';
+    matchOv.classList.add('show');
+  }
+  function leaveOnline() {
+    var n = NET; NET = null;
+    if (n && n.room) { try { n.room.close(); } catch (e) {} }
+    matchOv.classList.remove('show');
+    document.body.classList.remove('online');
+    if (S && S.online) S = null;
+    resize();
+  }
+  function netAbort(msg) {
+    leaveOnline();
+    refreshStartInfo(); document.getElementById('startOv').classList.add('show');
+    if (window.CastleEconomy) CastleEconomy.toast(msg); else flashHint(msg);
+  }
+
+  var EMOTE = { gg: '🤝 GG', wow: '😮 WOW', lol: '😂', hi: '👋', angry: '😤' };
+
+  // ---- áp state server ----
+  function applyNet(st) {
+    var me = NET.side;
+    if (!me && st.id) { me = NET.side = st.id.L === NET.room.playerId ? 'L' : st.id.R === NET.room.playerId ? 'R' : null; }
+    var prev = NET.phase;
+    NET.st = st; NET.phase = st.ph;
+    if (!me) return;
+    var opp = oppSide();
+    document.getElementById('nameP').textContent = (st.n && st.n[me]) || 'BẠN';
+    document.getElementById('nameE').textContent = (st.n && st.n[opp]) || 'ĐỊCH';
+
+    if (st.ph === 'wait') {
+      if (S && S.online && prev === 'over') { /* đối thủ rời phòng sau trận */ endNetNote('Đối thủ đã rời phòng.'); }
+      if (!S || !S.online) {
+        matchTxt.textContent = NET.code ? 'ĐANG CHỜ BẠN BÈ…' : 'ĐANG TÌM ĐỐI THỦ…';
+        matchSub.textContent = 'Phòng ' + NET.room.code + ' · gửi link cho bạn bè để đấu ngay';
+      }
+      return;
+    }
+    if (st.ph === 'count' && st.cnt !== NET.lastCnt) { NET.lastCnt = st.cnt; NET.cntAt = TNOW; tone(st.cnt > 0 ? 440 : 880, 0.12, 'square', 0.1); }
+    if (st.ph === 'count' && prev !== 'count') {
+      matchOv.classList.remove('show'); document.getElementById('endOv').classList.remove('show');
+      newOnlineGame(); sfx('deploy');
+      if (window.ArcadeGame && ArcadeGame.track) ArcadeGame.track('pvp_start', {});
+    }
+    if (!S || !S.online) newOnlineGame();
+    S.running = st.ph === 'play';
+    S.over = st.ph === 'over';
+    if (typeof st.t === 'number') S.time = st.t;
+    S.overtime = !!st.ot;
+    if (st.e) S.energy = st.e[me];
+    if (st.cd) S.cannonCd = Math.max(st.cd[me], S.cannonCd > st.cd[me] + 0.15 ? S.cannonCd : 0);
+    if (st.c) { syncCastle(S.left, st.c[me]); syncCastle(S.right, st.c[opp]); }
+    S.hpL = castleHP(S.left); S.hpR = castleHP(S.right);
+    if (st.u) syncUnits(st.u);
+    if (st.ph === 'play' && st.on && !st.on[opp]) flashHint('Đối thủ mất kết nối… (bỏ trận sau 15 giây)');
+    if (st.ph === 'over' && st.res) { if (!NET.gotEnd) { NET.gotEnd = true; netEnd(st); } else netEndRematch(st); }
+  }
+
+  // Một cột: chuỗi máu từng viên từ dưới lên ("2212"). Gạch vỡ đã được sự kiện
+  // 'brk' cắt đúng chỗ (để phần trên rơi xuống); đây chỉ đối chiếu cho chắc.
+  function syncCastle(c, cols) {
+    for (var i = 0; i < c.cols.length && i < cols.length; i++) {
+      var col = c.cols[i], str = cols[i];
+      while (col.bricks.length > str.length) { var b = col.bricks.pop(); debris(col.x + brickW / 2, b.y + brickH / 2, c.side === 'L' ? '#8fb7ff' : '#ffb08f', 4); }
+      while (col.bricks.length < str.length) col.bricks.push({ hp: BRICK_HP, y: groundY - (col.bricks.length + 1) * brickH, vy: 0, flash: 0 });
+      for (var j = 0; j < str.length; j++) {
+        var hp = +str.charAt(j);
+        if (hp < col.bricks[j].hp) col.bricks[j].flash = 0.12;
+        col.bricks[j].hp = hp;
+      }
+    }
+  }
+  function syncUnits(su) {
+    var seen = {};
+    for (var id in su) {
+      var d = su[id], un = NET.units[id], x = netX(d.x);
+      seen[id] = 1;
+      if (!un) {
+        var t = RULES.scaleUnit(UNIT_TYPES[d.k], RULES.STANDARD_LVL), side = netSide(d.s);
+        un = { id: id, side: side, type: d.k, t: t, x: x, tx: x, y: groundY - t.r, hp: d.hp, hpMax: d.m, dir: side === 'L' ? 1 : -1,
+          bob: rand(0, 6.28), walk: rand(0, 6.28), atkT: 9, hurt: 0, moving: true, mvT: 0, lastA: d.a, born: 0 };
+        NET.units[id] = un; S.units.push(un);
+        puff(x, groundY - 6, '#ffffffaa', 8, 90);
+        continue;
+      }
+      if (x !== un.tx) { un.tx = x; un.mvT = 0; }
+      if (d.hp < un.hp - 1e-6) un.hurt = 1;
+      un.hp = d.hp; un.hpMax = d.m;
+      if (d.a !== un.lastA) { un.lastA = d.a; un.atkT = 0; if (un.t.kind === 'melee') { puff(un.x + un.dir * (un.t.r + 6), groundY - un.t.r, '#fff8', 4, 60); sfx('hit'); } }
+    }
+    for (var k in NET.units) if (!seen[k]) {
+      var gone = NET.units[k]; delete NET.units[k];
+      var ix = S.units.indexOf(gone); if (ix >= 0) S.units.splice(ix, 1);
+      killUnit(gone);
+    }
+  }
+
+  // ---- sự kiện một tick: gạch vỡ, đạn bắn/nổ, tên ----
+  function netFx(list) {
+    if (!S || !S.online || !NET.side) return;
+    for (var i = 0; i < list.length; i++) {
+      var n = list[i][0], d = list[i][1];
+      if (n === 'brk') {
+        var c = d.s === NET.side ? S.left : S.right, col = c.cols[d.c];
+        if (col && col.bricks[d.j]) {
+          var b = col.bricks.splice(d.j, 1)[0];
+          debris(col.x + brickW / 2, b.y + brickH / 2, c.side === 'L' ? '#8fb7ff' : '#ffb08f', 8);
+        }
+      } else if (n === 'shot') {
+        var side = netSide(d.s), vx = netFlip() ? -d.vx : d.vx;
+        var ball = { id: d.id, side: side, kind: d.k, x: netX(d.x), y: d.y, vx: vx, vy: d.vy, r: d.r, life: 4.5 };
+        NET.balls[d.id] = ball; S.balls.push(ball);
+        if (d.k === 'cannon') {
+          puff(ball.x, ball.y, '#ffe6a3', 8, 120); S.shake = Math.max(S.shake, 3);
+          if (side === 'L') S.aimAngle = Math.atan2(d.vy, vx); else S.aimAngleE = Math.atan2(d.vy, vx);
+          sfx('fire');
+        }
+      } else if (n === 'boom') {
+        var bl = NET.balls[d.id]; delete NET.balls[d.id];
+        if (bl) { var bi = S.balls.indexOf(bl); if (bi >= 0) S.balls.splice(bi, 1); }
+        if (d.gone) continue;
+        var bx = netX(d.x), big = !!d.big;
+        if (d.hit) {
+          puff(bx, d.y, '#ffd98a', big ? 16 : 10, 220); S.shake = Math.max(S.shake, big ? 9 : 5); sfx('boom');
+          if (big) floatText(bx, d.y - 12, bl && bl.side === 'L' ? 'TRÚNG! 💥' : 'BÙM!', bl && bl.side === 'L' ? '#fff3a0' : '#ffd34d');
+        } else { puff(bx, groundY, '#caa66a', 10, 120); S.shake = Math.max(S.shake, 4); }
+      } else if (n === 'arw') {
+        var ar = { id: d.id, side: netSide(d.s), x: netX(d.x), y: d.y, vx: netFlip() ? -d.vx : d.vx, vy: d.vy, life: 2.2 };
+        NET.arrows[d.id] = ar; S.arrows.push(ar);
+      } else if (n === 'arx') {
+        var a = NET.arrows[d.id]; delete NET.arrows[d.id];
+        if (a) { var ai = S.arrows.indexOf(a); if (ai >= 0) S.arrows.splice(ai, 1); }
+        if (d.hit) puff(netX(d.x), d.y, '#fff', 4, 60);
+      } else if (n === 'rush') { flashHint('⚡ x2 NĂNG LƯỢNG — 15 giây cuối!'); }
+      else if (n === 'ot') { flashHint('⏱️ HIỆP PHỤ x3 ⚡ — mất gạch trước là thua!'); }
+    }
+  }
+
+  // ---- mỗi khung hình (60fps) giữa hai bản state 30Hz ----
+  function updateOnline(dt) {
+    if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 24);
+    if (S.running) {
+      S.energy = Math.min(ENERGY_MAX, S.energy + RULES.energyRate(S.time, S.overtime) * dt);   // server sửa lại ở bản state sau
+      S.cannonCd = Math.max(0, S.cannonCd - dt);
+      S.time = Math.max(0, S.time - dt);
+    }
+    settleBricks(dt);
+    for (var i = S.balls.length - 1; i >= 0; i--) {
+      var b = S.balls[i]; b.vy += GRAV * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+      if (b.life <= 0 || b.y > groundY + 30) { delete NET.balls[b.id]; S.balls.splice(i, 1); }
+    }
+    for (var a = S.arrows.length - 1; a >= 0; a--) {
+      var ar = S.arrows[a]; ar.vy += GRAV * 0.35 * dt; ar.x += ar.vx * dt; ar.y += ar.vy * dt; ar.life -= dt;
+      if (ar.life <= 0 || ar.y > groundY + 10) { delete NET.arrows[ar.id]; S.arrows.splice(a, 1); }
+    }
+    for (var u = 0; u < S.units.length; u++) {
+      var un = S.units[u];
+      un.mvT += dt;
+      un.x += (un.tx - un.x) * Math.min(1, dt * 14);
+      un.moving = un.mvT < 0.12;
+    }
+    animUnits(dt);
+    stepFx(dt);
+  }
+
+  // ---- HUD online: đếm ngược + nhãn ----
+  function drawNetHud() {
+    var st = NET && NET.st; if (!st) return;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (st.ph === 'count') {
+      var n = Math.max(1, st.cnt | 0), k = Math.max(0, 1 - (TNOW - (NET.cntAt || 0)) * 2.5);
+      ctx.font = '900 ' + Math.round(86 + 20 * k) + 'px -apple-system,sans-serif';
+      ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.fillStyle = '#ffd34d';
+      ctx.strokeText(String(n), SW / 2, SH * 0.38); ctx.fillText(String(n), SW / 2, SH * 0.38);
+      ctx.font = '900 18px -apple-system,sans-serif'; ctx.lineWidth = 4; ctx.fillStyle = '#fff';
+      var vs = (st.n[NET.side] || 'Bạn') + '  ⚔️  ' + (st.n[oppSide()] || 'Đối thủ');
+      ctx.strokeText(vs, SW / 2, SH * 0.38 + 70); ctx.fillText(vs, SW / 2, SH * 0.38 + 70);
+    }
+    ctx.textBaseline = 'top'; ctx.font = '900 12px -apple-system,sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.4)';
+    ctx.fillStyle = '#fff'; ctx.strokeText('⚔️ ONLINE', SW / 2, 52); ctx.fillText('⚔️ ONLINE', SW / 2, 52);
+  }
+
+  // ---- kết thúc ----
+  function netEnd(st) {
+    var me = NET.side, res = st.res, win = res.w === me, draw = res.w === 'draw';
+    S.result = draw ? 'draw' : win ? 'win' : 'lose';
+    if (!draw) { if (win) PVP_W++; else PVP_L++; lsSet('cb_pvp_w', String(PVP_W)); lsSet('cb_pvp_l', String(PVP_L)); }
+    sfx(win ? 'win' : 'lose');
+    var rt = document.getElementById('resultTxt');
+    rt.className = 'result ' + (win ? 'win' : draw ? '' : 'lose');
+    rt.textContent = draw ? 'HOÀ 🤝' : win ? 'THẮNG! 🎉' : 'THUA 💥';
+    document.getElementById('endStat').innerHTML = 'Lâu đài bạn <b>' + Math.round(S.hpL * 100) + '%</b> · đối thủ <b>' + Math.round(S.hpR * 100) + '%</b>';
+    var why = res.ff ? (res.ff === me ? 'Bạn đã rời trận' : 'Đối thủ bỏ trận') : res.ko ? 'Phá sập lâu đài!' : 'Hết giờ';
+    document.getElementById('endScore').innerHTML = why + ' · Thành tích online: <b>' + PVP_W + '</b> thắng / <b>' + PVP_L + '</b> thua';
+    document.getElementById('endReward').textContent = '';
+    var again = document.getElementById('againBtn');
+    again.textContent = 'ĐẤU LẠI ↻'; again.disabled = false;
+    document.getElementById('newMatchBtn').style.display = '';
+    netEndRematch(st);
+    if (window.ArcadeGame && ArcadeGame.track) ArcadeGame.track('pvp_end', { result: S.result, ko: !!res.ko, ff: !!res.ff });
+    setTimeout(function () { if (S && S.online && S.over) document.getElementById('endOv').classList.add('show'); }, 900);
+  }
+  function netEndRematch(st) {
+    var me = NET.side, opp = oppSide(), el = document.getElementById('endLevel');
+    var oppHere = !!(st.id && st.id[opp]);
+    if (!oppHere) el.textContent = 'Đối thủ đã rời phòng — tìm trận mới nhé';
+    else if (st.rm[me] && !st.rm[opp]) el.textContent = '⏳ Đang chờ đối thủ đồng ý đấu lại…';
+    else if (st.rm[opp] && !st.rm[me]) el.textContent = '🔥 Đối thủ muốn đấu lại!';
+    else el.textContent = '';
+    document.getElementById('againBtn').disabled = !oppHere || !!st.rm[me];
+  }
+  function endNetNote(t) { document.getElementById('endLevel').textContent = t; document.getElementById('againBtn').disabled = true; }
+
   // ---------- loop ----------
   var last = 0, acc = 0;
   function frame(now) {
     if (!last) last = now;
     var dt = (now - last) / 1000; last = now; if (dt > 0.05) dt = 0.05;
-    if (S && S.running && !S.over) { update(dt); syncHUD(); }
+    TNOW += dt;
+    if (S && S.online) { updateOnline(dt); syncHUD(); }
+    else if (S && S.running && !S.over) { update(dt); syncHUD(); }
+    if (NET && matchOv.classList.contains('show')) {
+      NET.searchT += dt;
+      var sec = NET.searchT | 0;
+      document.getElementById('matchTime').textContent = Math.floor(sec / 60) + ':' + (sec % 60 < 10 ? '0' : '') + (sec % 60);
+    }
+    if (S && S.cardEls && window.CastleSprites) for (var ck in S.cardEls) {
+      var ce = S.cardEls[ck]; if (ce._spr) CastleSprites.drawCard(ce._spr, ck, 'L', TNOW, !ce.classList.contains('disabled'));
+    }
     if (hintTmr > 0) { hintTmr -= dt; if (hintTmr <= 0) hintEl.style.opacity = '0'; }
     render();
     requestAnimationFrame(frame);
@@ -627,14 +987,14 @@
     S = {
       running: true, over: false, time: ROUND, energy: RULES.START_ENERGY, overtime: false, overtimeUsed: false, finalRush: false, otStart: null, result: null, cannonCd: 0, shake: 0,
       left: buildCastle('L'), right: buildCastle('R'),
-      units: [], balls: [], arrows: [], parts: [], floats: [],
+      units: [], balls: [], arrows: [], parts: [], floats: [], dead: [],
       ai: { energy: RULES.START_ENERGY, deployTmr: rand(1.5, 2.5), fireTmr: rand(2, 3) },
       aiSkill: skill, level: LEVEL, mode: MODE, lv: RULES.matchLevels(MODE, ownedLevels(), LEVEL),
       matchId: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), startedAt: Date.now(),
       score: 0, combo: 0, comboTmr: 0, aim: null, aimAngle: null,
       hpL: 1, hpR: 1, cardEls: null
     };
-    layoutCastles();
+    resize();                     // trận trước có thể là online (thế giới cố định)
     buildCards();
     flashHint((MODE === 'standard' ? 'ĐẤU CHUẨN (mọi quân cấp 5)' : 'MÀN ' + LEVEL) + ' — kéo phía địch để ngắm bắn 💥');
   }
@@ -679,7 +1039,9 @@
 
   function refreshStartInfo() {
     var el = document.getElementById('startLevel');
-    if (el) el.innerHTML = 'MÀN <b>' + LEVEL + '</b> · Kỷ lục ⭐ <b>' + BEST + '</b>';
+    if (el) el.innerHTML = 'MÀN <b>' + LEVEL + '</b> · Kỷ lục ⭐ <b>' + BEST + '</b>' +
+      (PVP_W + PVP_L ? ' · Online <b>' + PVP_W + '</b>T/<b>' + PVP_L + '</b>B' : '');
+    var ni = document.getElementById('nameIn'); if (ni && !ni.value) ni.value = lsGet('cb_name', '');
   }
   document.getElementById('playBtn').addEventListener('click', function () {
     initAudio();
@@ -688,8 +1050,23 @@
   });
   document.getElementById('againBtn').addEventListener('click', function () {
     initAudio();
+    if (S && S.online) { netSend('rematch', {}); this.disabled = true; return; }
     document.getElementById('endOv').classList.remove('show');
     newGame();
+  });
+  document.getElementById('onlineBtn').addEventListener('click', function () { startOnline(null); });
+  document.getElementById('newMatchBtn').addEventListener('click', function () { leaveOnline(); startOnline(null); });
+  document.getElementById('matchCancel').addEventListener('click', function () {
+    leaveOnline(); refreshStartInfo(); document.getElementById('startOv').classList.add('show');
+  });
+  document.getElementById('inviteCopy').addEventListener('click', function () {
+    var url = NET && NET.url; if (!url) return;
+    var done = function () { matchSub.textContent = 'Đã chép link mời — gửi cho bạn bè nhé!'; };
+    if (navigator.share) navigator.share({ title: 'Castle Busters', text: 'Đấu Castle Busters với mình!', url: url }).then(done, function () {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, function () {});
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-emote]'), function (b) {
+    b.addEventListener('click', function () { netSend('emote', { e: b.getAttribute('data-emote') }); });
   });
 
   var muteBtn = document.getElementById('muteBtn');
@@ -714,6 +1091,9 @@
   };
 
   document.getElementById('menuBtn').addEventListener('click', function () {
+    if (NET) leaveOnline();
+    document.getElementById('newMatchBtn').style.display = 'none';
+    document.getElementById('nameP').textContent = 'BẠN'; document.getElementById('nameE').textContent = 'ĐỊCH';
     document.getElementById('endOv').classList.remove('show');
     refreshStartInfo(); document.getElementById('startOv').classList.add('show');
   });
@@ -723,6 +1103,15 @@
     initAudio(); document.getElementById('startOv').classList.remove('show'); newGame('standard');
   });
   window.__cbRefreshStart = refreshStartInfo;
+  // Link mời (?room=XXXX): đợi platform sẵn sàng rồi vào thẳng phòng đó.
+  (function () {
+    var m = /[?&]room=([A-Za-z0-9]{4})/.exec(location.search); if (!m) return;
+    var tries = 0, code = m[1].toUpperCase();
+    (function wait() {
+      if (window.ArcadeGame && ArcadeGame.rooms) return startOnline(code);
+      if (++tries < 40) setTimeout(wait, 150);
+    })();
+  })();
   refreshStartInfo();
   resize();
   requestAnimationFrame(frame);

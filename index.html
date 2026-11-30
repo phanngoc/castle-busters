@@ -46,6 +46,7 @@
     display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer;transition:.12s;position:relative;overflow:hidden}
   .card:active{transform:translateY(2px) scale(.97)}
   .card .ic{font-size:23px;line-height:1}
+  .card canvas.spr{width:48px;height:38px;margin:-3px 0 -1px;pointer-events:none}
   .card .nm{font-size:9.5px;font-weight:800;opacity:.9;white-space:nowrap}
   .card .cost{font-size:11px;font-weight:900;color:var(--gold)}
   .card.disabled{opacity:.45;filter:grayscale(.5)}
@@ -140,6 +141,31 @@
   #toast{position:fixed;left:50%;bottom:30%;transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:12px;font-weight:800;z-index:60;opacity:0;transition:opacity .25s;pointer-events:none}
   #toast.show{opacity:1}
   #profileOv,#shopOv,#payOv{z-index:30} #payOv{z-index:40}
+  /* ---- online 1v1 ---- */
+  .online-box{display:flex;flex-direction:column;align-items:center;gap:8px}
+  /* màn bắt đầu: cuộn được thay vì cắt mất logo/nút trên máy màn thấp */
+  #startOv{overflow-y:auto;justify-content:flex-start}
+  #startOv>:first-child{margin-top:auto} #startOv>:last-child{margin-bottom:auto}
+  @media (max-height:760px){
+    #startOv{gap:10px;padding:14px 20px}
+    #startOv .logo{font-size:26px}
+    #startOv .how{font-size:12px;line-height:1.45;padding:9px 12px}
+    #startOv .btn{padding:12px 26px;font-size:17px}
+    #startOv .btn.small,#startOv .btn.std{padding:9px 16px;font-size:14px}
+  }
+  @media (max-height:640px){ #startOv .how{display:none} }
+  #nameIn{pointer-events:auto;-webkit-user-select:text;user-select:text;width:220px;border:2px solid #ffffff33;border-radius:12px;background:#0b1622;color:#fff;
+    font-size:16px;font-weight:800;padding:9px 12px;text-align:center;outline:none}
+  #nameIn:focus{border-color:var(--gold)}
+  .btn.pvp{background:linear-gradient(180deg,#ff7a6b,#e0433a);color:#fff;box-shadow:0 6px 0 #a8261f,0 10px 20px #0007;text-shadow:0 1px 2px #0006}
+  .btn.pvp:active{box-shadow:0 3px 0 #a8261f,0 6px 12px #0007}
+  .btn:disabled{opacity:.5;filter:grayscale(.6)}
+  .swords{font-size:64px;animation:clash 1.1s ease-in-out infinite}
+  @keyframes clash{0%,100%{transform:rotate(-12deg) scale(1)}50%{transform:rotate(12deg) scale(1.15)}}
+  #emotes{position:fixed;right:8px;top:calc(48px + env(safe-area-inset-top));display:none;flex-direction:column;gap:6px;z-index:5}
+  body.online #emotes{display:flex}
+  #emotes button{width:36px;height:36px;border:0;border-radius:12px;background:#0b1622aa;font-size:18px;cursor:pointer;padding:0}
+  #emotes button:active{transform:scale(.9)}
 </style>
 </head>
 <body>
@@ -147,12 +173,12 @@
 
   <div id="hud">
     <div class="side">
-      <div class="name p">BẠN</div>
+      <div class="name p" id="nameP">BẠN</div>
       <div class="bar p"><i id="hpP"></i></div>
     </div>
     <div id="timer">1:00</div>
     <div class="side">
-      <div class="name e">ĐỊCH</div>
+      <div class="name e" id="nameE">ĐỊCH</div>
       <div class="bar e"><i id="hpE"></i></div>
     </div>
   </div>
@@ -175,11 +201,16 @@
       🎯 <b>Mục tiêu:</b> phá lâu đài địch (bên phải) về 0% — hoặc còn nhiều máu hơn khi hết giờ.<br>
       💥 <b>Đại bác:</b> <b>kéo</b> ở phía địch để ngắm (hiện đường bay) rồi thả để bắn phá gạch. Có hồi chiêu — combo phá liên tục để ăn điểm cao.<br>
       🪖 <b>Nạp lính:</b> chạm thẻ ở dưới (tốn ⚡ tự hồi): 🐎 nhanh · 🛡️ cân bằng · 🏹 bắn xa · 💣 pháo phá gạch · 🪓 trâu bò.<br>
-      🏆 Thắng để lên <b>Màn</b> mới — địch mạnh dần.
+      🏆 Thắng để lên <b>Màn</b> mới — địch mạnh dần.<br>
+      ⚔️ <b>Online 1v1:</b> tự ghép với người thật, mọi quân cấp chuẩn — hoặc gửi link mời bạn bè.
     </div>
     <div id="startLevel" class="statline"></div>
     <div id="walletLine"></div>
-    <button class="btn" id="playBtn">CHƠI ▶</button>
+    <button class="btn" id="playBtn">ĐẤU MÁY ▶</button>
+    <div class="online-box">
+      <input id="nameIn" maxlength="16" placeholder="Tên của bạn" autocomplete="nickname" aria-label="Tên hiển thị khi đấu online">
+      <button class="btn pvp" id="onlineBtn">⚔️ ĐẤU ONLINE 1v1</button>
+    </div>
     <div class="row">
       <button class="btn std" id="stdBtn" title="Mọi quân hai bên ép về cấp 5">⚖️ ĐẤU CHUẨN</button>
       <button class="btn sec small" data-open="profileOv">🏰 Lâu đài</button>
@@ -196,8 +227,26 @@
     <div class="statline" id="endReward"></div>
     <div class="row">
       <button class="btn" id="againBtn">MÀN TIẾP ▶</button>
+      <button class="btn sec small" id="newMatchBtn" style="display:none">🔎 Trận mới</button>
       <button class="btn sec small" id="menuBtn">☰ Menu</button>
     </div>
+  </div>
+
+  <!-- ghép trận online -->
+  <div class="overlay" id="matchOv">
+    <div class="swords" aria-hidden="true">⚔️</div>
+    <div class="logo" style="font-size:22px" id="matchTxt">ĐANG TÌM ĐỐI THỦ…</div>
+    <div class="statline" id="matchTime" style="font-size:28px;font-weight:900;font-variant-numeric:tabular-nums">0:00</div>
+    <div class="sub" id="matchSub"></div>
+    <div class="row" id="inviteRow" style="display:none;align-items:center">
+      <span class="statline">Mã phòng <b id="inviteCode" style="color:var(--gold);letter-spacing:2px"></b></span>
+      <button class="btn sec small" id="inviteCopy">🔗 Mời bạn bè</button>
+    </div>
+    <button class="btn sec small" id="matchCancel">✕ Huỷ</button>
+  </div>
+  <div id="emotes" aria-label="Biểu cảm">
+    <button data-emote="hi" title="Chào">👋</button><button data-emote="wow" title="Wow">😮</button>
+    <button data-emote="lol" title="Haha">😂</button><button data-emote="gg" title="GG">🤝</button>
   </div>
 
   <div class="overlay" id="profileOv">
@@ -222,10 +271,12 @@
   <div id="toast"></div>
 
   <script>window.ARCADE_GAME_ID = "castle";</script>
-  <script src="vendor/arcade.js"></script>
-  <script src="arcade-bridge.js?v=2"></script>
+  <script src="vendor/arcade.js?v=2"></script>
+  <script src="arcade-bridge.js?v=3"></script>
   <script src="rules.js?v=2"></script>
+  <script src="sim.js?v=1"></script>
+  <script src="sprites.js?v=1"></script>
   <script src="economy.js?v=3"></script>
-  <script src="game.js?v=6"></script>
+  <script src="game.js?v=7"></script>
 </body>
 </html>

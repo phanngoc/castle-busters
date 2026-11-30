@@ -35,6 +35,8 @@
       return api.leaderboard(board).top(n || 10).catch(function () { return []; });
     };
     G.track = function (n, p) { if (ready) api.track(n, p); };
+    // Phòng realtime (Đấu Online): quick = tự ghép trận, join = vào bằng mã mời.
+    G.rooms = api.rooms;
     // REST tới platform (profile/match/upgrade/shop/orders) — trả body, lỗi mang .code.
     G.api = function (method, path, body) { return api.req(method, path, body).then(function (r) { return r.body; }); };
 
