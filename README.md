@@ -1,6 +1,7 @@
 # 🏰 Castle Busters
 
-Game bắn phá lâu đài trên trình duyệt — 1 người chơi, canvas thuần, không dependency.
+Game bắn phá lâu đài trên trình duyệt — đấu máy (chiến dịch 20 màn) hoặc **Đấu Online 1v1 realtime**
+với người thật, canvas thuần, không dependency.
 Lấy cảm hứng từ thể loại castle-battle: triển quân đánh giáp lá cà + bắn pháo vòng cung
 phá tường gạch. Toàn bộ hình học, vật lý và AI viết bằng code, không import asset ngoài.
 
@@ -13,6 +14,24 @@ phá tường gạch. Toàn bộ hình học, vật lý và AI viết bằng cod
 - **Pháo** hồi 0,9s, bắn theo quỹ đạo vòng cung chịu trọng lực, phá gạch trực tiếp.
 - Combo tính điểm giữ được trong 2,6 giây.
 
+## Đấu Online 1v1
+- Bấm **⚔️ ĐẤU ONLINE** → platform tự ghép với người đang chờ (lệnh `quick` của gateway); chưa có ai thì
+  tạo phòng và chờ. Có **link mời** (`?room=XXXX`) để rủ bạn bè vào thẳng phòng.
+- **Server-authoritative 30Hz**: `sim.js` (mô phỏng thuần, thế giới cố định 400×720) chạy trong room module
+  `server/room.js` trên platform. Client chỉ gửi lệnh (`deploy`, `fire`) và vẽ state.
+- Mỗi người luôn thấy lâu đài mình bên trái: ghế `R` được lật toạ độ ở client.
+- Công bằng: mọi quân hai bên cấp chuẩn 5; sát thương và di chuyển của lính áp dụng *sau* khi mọi lính
+  đã hành động trong tick (không bên nào được lợi vì thứ tự duyệt mảng). Hoà tuyệt đối = hoà.
+- Rớt mạng: giữ chỗ 15s rồi xử thua. Hết trận: cả hai bấm **Đấu lại** để chơi tiếp cùng phòng.
+- Đạn/tên không nằm trong state: chỉ gửi sự kiện bắn (vị trí + vận tốc) và nổ — client tự bay mượt 60fps.
+
+Sửa `rules.js`/`sim.js` thì build lại room module: `node server/build-room.js`.
+
+## Lính dạng sprite
+`sprites.js` vẽ 5 loại lính bằng code (rig khớp xoay): bước đi, vung đòn theo từng loại (chém, đâm thương,
+giương cung, ném bom, bổ rìu), nháy khi trúng đòn, ngã khi chết. Thẻ bài dùng chính sprite đó, chạy hoạt ảnh.
+Xem trước: mở `test/sprites-preview.html`.
+
 ## Chạy
 ```bash
 node server.js        # mặc định PORT=8789, HOST=127.0.0.1
@@ -22,7 +41,10 @@ Mở `http://127.0.0.1:8789` — hoặc mở thẳng `index.html`, không cần 
 ## Cấu trúc
 | File | Vai trò |
 |---|---|
-| `game.js` | Toàn bộ engine: vật lý, va chạm, AI, render, tính điểm |
+| `game.js` | Engine đấu máy (vật lý, AI, tính điểm) + render + client Đấu Online |
+| `sim.js` | Mô phỏng PvP thuần (server + test) |
+| `sprites.js` | Sprite lính có hoạt ảnh |
+| `server/room.part.js` | Room module: vòng đời trận online; `build-room.js` ghép thành `server/room.js` |
 | `index.html` | UI portrait tiếng Việt, tối ưu cảm ứng |
 | `server.js` | Static file server zero-dependency |
 
@@ -41,7 +63,7 @@ platform chết thì game vẫn chơi được y như cũ bằng `localStorage`.
 
 | File | Vai trò |
 |---|---|
-| `arcade.toml` | Manifest: mode `offline`, khai báo capability `save` + bảng `daily`/`alltime` |
+| `arcade.toml` | Manifest: mode `offline` + `rooms = true` (có phòng realtime), `save` + bảng `daily`/`alltime` |
 | `vendor/arcade.js` | SDK bản IIFE (1,7KB gzip) — nạp bằng `<script src>`, không cần npm |
 | `arcade-bridge.js` | Nối game với SDK; mọi lời gọi đều nuốt lỗi |
 

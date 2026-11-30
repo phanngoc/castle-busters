@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js",
-    "playtest": "node test/playtest.js"
+    "playtest": "node test/playtest.js",
+    "build:room": "node server/build-room.js",
+    "e2e:online": "python3 test/online_e2e.py"
   },
   "license": "MIT"
 }

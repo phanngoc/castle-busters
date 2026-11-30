@@ -7,6 +7,9 @@ orientation = "portrait"
 
 [runtime]
 mode = "offline"
+rooms = true        # Đấu Online 1v1: platform nạp server/room.js
+max_players = 2
+tick_rate   = 30
 
 [capabilities]
 save        = true

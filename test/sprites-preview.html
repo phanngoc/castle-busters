@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>sprites preview</title>
+<body style="margin:0;background:#bfe9ff"><canvas id="c" width="1000" height="760"></canvas>
+<script src="../sprites.js"></script>
+<script>
+// Bảng xem trước: mỗi hàng một loại lính; cột = khung đi bộ, khung đánh, trúng đòn, ngã. Hàng dưới: đội đỏ quay trái.
+var c = document.getElementById('c').getContext('2d');
+var types = ['knight','rusher','archer','bomber','giant'];
+c.fillStyle = '#6bbf59';
+types.forEach(function (k, row) {
+  var y = 120 + row * 140;
+  c.fillStyle = '#6bbf59'; c.fillRect(0, y, 1000, 6);
+  for (var col = 0; col < 8; col++) {
+    var o = { x: 70 + col * 120, y: y, s: 2.4, dir: 1, team: 'L', walk: col * 0.8, moving: col < 3, atk: Infinity, t: 1.0 };
+    if (col >= 3 && col < 6) o.atk = CastleSprites.ATK_DUR[k] * [0.25, 0.5, 0.75][col - 3];
+    if (col === 6) { o.hurt = 0.8; o.atk = Infinity; }
+    if (col === 7) { o.team = 'R'; o.dir = -1; o.moving = true; o.walk = 1.4; }
+    CastleSprites.draw(c, k, o);
+  }
+});
+</script>
