@@ -23,9 +23,14 @@
     knight: { name: 'Kiếm sĩ', ic: '🛡️', cost: 2, hp: 12, dmg: 2, atkCd: 0.5, speed: 76, range: 20, kind: 'melee', r: 13, col: '#cfd8e6' },
     archer: { name: 'Cung thủ', ic: '🏹', cost: 3, hp: 8, dmg: 1, atkCd: 0.75, speed: 64, range: 150, kind: 'ranged', r: 12, col: '#a7e0a0' },
     bomber: { name: 'Pháo thủ', ic: '💣', cost: 4, hp: 8, dmg: 3, atkCd: 1.5, speed: 52, range: 250, kind: 'artillery', r: 14, col: '#c9a0ff' },
-    giant:  { name: 'Khổng lồ', ic: '🪓', cost: 5, hp: 42, dmg: 3, atkCd: 0.95, speed: 44, range: 24, kind: 'melee', r: 20, col: '#e6b57a' }
+    giant:  { name: 'Khổng lồ', ic: '🪓', cost: 5, hp: 42, dmg: 3, atkCd: 0.95, speed: 44, range: 24, kind: 'melee', r: 20, col: '#e6b57a' },
+    // đào hầm dưới đất, gài bộc phá dưới chân lâu đài địch (rules.js SAPPER)
+    sapper: { name: 'Đặc công', ic: '⛏️', cost: RULES.SAPPER.cost, hp: RULES.SAPPER.hp, dmg: RULES.SAPPER.blastDmg, atkCd: 0, speed: RULES.SAPPER.speed, range: 0, kind: 'sapper', r: 12, col: '#d9b25f' }
   };
-  var CARD_ORDER = ['rusher', 'knight', 'archer', 'bomber', 'giant'];
+  var CARD_ORDER = ['rusher', 'knight', 'archer', 'bomber', 'giant', 'sapper'];
+  var CARD_ORDER_ONLINE = CARD_ORDER.slice(0, 5);          // server sim.js chưa có hầm/đặc công
+  function cardOrder() { return S && S.online ? CARD_ORDER_ONLINE : CARD_ORDER; }
+  var G = RULES.GUARD, GUARD_S = 0.8;                       // lính gác: luật + tỉ lệ sprite
 
   // ---- progression (persisted) ----
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }
@@ -77,6 +82,10 @@
 
   // ---- world / state ----
   var W = 0, H = 0, groundY = 0, brickW = 20, brickH = 15;
+  // UG = bề dày dải đất cắt lớp dưới mặt đất (đấu máy) — nơi đào hầm. Online = 0 (luật cổ điển).
+  var UG = 0;
+  function laneY(l) { return groundY + UG * (l ? 0.74 : 0.34); }   // tâm hầm làn l
+  function tunH() { return Math.max(14, Math.round(UG * 0.32)); }
   // SW/SH = màn hình. Đấu máy: thế giới = màn hình (VS=1). Đấu online: thế giới có
   // kích thước CỐ ĐỊNH của sim.js để hai máy khác cỡ thấy cùng một trận; vẽ bằng
   // phép co (VS) + dời (VX, VY) sao cho mặt đất trùng vị trí như chế độ đấu máy.
@@ -97,12 +106,13 @@
     var gyScreen = SH - clamp(Math.round(SH * 0.2), 140, 210);
     if (S && S.online && SIM) {
       var Wd = SIM.WORLD;
-      W = Wd.W; H = Wd.H; groundY = Wd.gy; brickW = Wd.bw; brickH = Wd.bh;
+      W = Wd.W; H = Wd.H; groundY = Wd.gy; brickW = Wd.bw; brickH = Wd.bh; UG = 0;
       VS = Math.min(SW / W, (gyScreen - 60) / 230);
       VX = (SW - W * VS) / 2; VY = gyScreen - groundY * VS;
     } else {
       W = SW; H = SH; VS = 1; VX = 0; VY = 0;
-      groundY = gyScreen;
+      UG = clamp(Math.round(SH * 0.075), 50, 66);   // nâng mặt đất lên để lộ dải hầm phía trên khay thẻ
+      groundY = gyScreen - UG;
       brickW = clamp(Math.round(W * 0.055), 16, 30);
       brickH = Math.round(brickW * 0.72);
     }
@@ -111,19 +121,23 @@
   function toWorld(cx, cy) { return { x: (cx - VX) / VS, y: (cy - VY) / VS }; }
 
   // castle: { side, cols:[{x, bricks:[{hp,y,vy,flash}]}], total }
-  function buildCastle(side) {
-    var heights = RULES.CASTLE_HEIGHTS;          // silhouette — skin KHÔNG đổi số gạch
+  // heights/brickHp mặc định = lâu đài chính; tiền đồn dùng RULES.OUTPOST.
+  function buildCastle(side, heights, brickHp, outpost) {
+    heights = heights || RULES.CASTLE_HEIGHTS;   // silhouette — skin KHÔNG đổi số gạch
+    brickHp = brickHp || BRICK_HP;
     var n = heights.length;
-    var castle = { side: side, cols: [], total: 0, dead: false };
+    var castle = { side: side, cols: [], total: 0, dead: false, brickHp: brickHp, outpost: !!outpost };
     for (var i = 0; i < n; i++) {
       var bricks = [];
-      for (var k = 0; k < heights[i]; k++) bricks.push({ hp: BRICK_HP, y: 0, vy: 0, flash: 0 });
+      for (var k = 0; k < heights[i]; k++) bricks.push({ hp: brickHp, y: 0, vy: 0, flash: 0 });
       castle.cols.push({ x: 0, bricks: bricks, heights0: heights[i] });
       castle.total += heights[i];
     }
     castle.aliveMax = castle.total;
     return castle;
   }
+  function buildOutpost(side) { return buildCastle(side, RULES.OUTPOST.heights, RULES.OUTPOST.brickHp, true); }
+  function forts() { return S.outL ? [S.left, S.right, S.outL, S.outR] : [S.left, S.right]; }
   function layoutCastles() {
     var n = S.left.cols.length;
     var margin = Math.max(10, W * 0.03);
@@ -131,17 +145,26 @@
       S.left.cols[i].x = margin + i * brickW;
       S.right.cols[i].x = W - margin - brickW - i * brickW;
     }
+    S.left.innerEdge = S.left.cols[n - 1].x + brickW;
+    S.right.innerEdge = S.right.cols[n - 1].x;
+    // tiền đồn: ngay trước lâu đài, cột xếp từ ngoài vào trong như lâu đài
+    if (S.outL) {
+      var gap = Math.round(brickW * RULES.OUTPOST.gap);
+      for (var o = 0; o < S.outL.cols.length; o++) {
+        S.outL.cols[o].x = S.left.innerEdge + gap + o * brickW;
+        S.outR.cols[o].x = S.right.innerEdge - gap - brickW - o * brickW;
+      }
+    }
     // set resting y for all bricks
-    [S.left, S.right].forEach(function (c) {
+    forts().forEach(function (c) {
       c.cols.forEach(function (col) {
-        for (var j = 0; j < col.bricks.length; j++) col.bricks[j].y = groundY - (j + 1) * brickH;
+        for (var j = 0; j < col.bricks.length; j++) { col.bricks[j].y = groundY - (j + 1) * brickH; col.bricks[j].vy = 0; }
       });
     });
     // cannon positions (in front / on top of own castle)
-    S.left.innerEdge = S.left.cols[n - 1].x + brickW;
-    S.right.innerEdge = S.right.cols[n - 1].x;
     S.cannonP = { x: S.left.cols[0].x + brickW * 1.0, y: groundY - (8 * brickH) - 6 };
     S.cannonE = { x: S.right.cols[0].x, y: groundY - (8 * brickH) - 6 };
+    if (S.guards) S.guards.forEach(function (g) { var col = g.fort.cols[g.ci]; g.x = col.x + brickW / 2; if (col.bricks.length) g.y = col.bricks[col.bricks.length - 1].y; });
   }
 
   function castleHP(c) {
@@ -183,6 +206,20 @@
     for (var j = cols.length - 1; j >= 0; j--) if (cols[j].bricks.length) return j;
     return -1;
   }
+  function other(sd) { return sd === 'L' ? 'R' : 'L'; }
+  function castleOf(sd) { return sd === 'L' ? S.left : S.right; }
+  function outpostOf(sd) { return sd === 'L' ? S.outL : S.outR; }
+  // Công trình đầu tiên lính địch phải phá để tới lâu đài bên `sd`: tiền đồn còn gạch, rồi lâu đài.
+  function frontFort(sd) {
+    var o = outpostOf(sd);
+    return o && bricks(o) > 0 ? o : castleOf(sd);
+  }
+  // Đạn/tên trúng công trình bên `sd` (lâu đài + tiền đồn).
+  function hitForts(sd, x, y, dmg, radius) {
+    var r = damageArea(castleOf(sd), x, y, dmg, radius), o = outpostOf(sd);
+    if (o) { var r2 = damageArea(o, x, y, dmg, radius); r.destroyed += r2.destroyed; r.touched += r2.touched; }
+    return r;
+  }
 
   // ---------- particles ----------
   function debris(x, y, col, count) {
@@ -195,12 +232,144 @@
 
   // ---------- entities ----------
   function spawnUnit(side, type) {
-    var lv = S.lv ? S.lv[side === 'L' ? 'L' : 'R'][type] : 1;
+    var lv = (S.lv && S.lv[side === 'L' ? 'L' : 'R'][type]) || 1;   // đặc công không nâng cấp ⇒ cấp 1
     var t = RULES.scaleUnit(UNIT_TYPES[type], lv);   // cấp quân: chỉ máu & sát thương
     var dir = side === 'L' ? 1 : -1;
     var x = side === 'L' ? (S.left.innerEdge + 8) : (S.right.innerEdge - 8);
-    S.units.push({ side: side, type: type, t: t, x: x, y: groundY - t.r, hp: t.hp, hpMax: t.hp, dir: dir, cd: 0, bob: rand(0, 6.28),
-      walk: rand(0, 6.28), atkT: 9, hurt: 0, lastHp: t.hp, px: x, moving: true, born: 0 });
+    var un = { side: side, type: type, t: t, x: x, y: groundY - t.r, hp: t.hp, hpMax: t.hp, dir: dir, cd: 0, bob: rand(0, 6.28),
+      walk: rand(0, 6.28), atkT: 9, hurt: 0, lastHp: t.hp, px: x, moving: true, born: 0 };
+    if (type === 'sapper') {
+      // đào thẳng xuống ngay tại chỗ ra quân rồi luồn ngang; mỗi đặc công một đường hầm
+      var lane = RULES.tunnelLane(S.sapperN++);
+      var tun = { side: side, lane: lane, x0: x, x1: x, caves: [], blown: false, active: true };
+      S.tunnels.push(tun);
+      for (var k = 0; S.tunnels.length > 14 && k < S.tunnels.length; k++) if (!S.tunnels[k].active) { S.tunnels.splice(k, 1); k--; }
+      un.ug = true; un.ph = 'dig'; un.phT = 0; un.depth = 0; un.lane = lane; un.tun = tun; un.dust = 0;
+      puff(x, groundY, '#b08a5a', 8, 90);
+    }
+    S.units.push(un);
+  }
+  // ---------- đặc công: đào → luồn hầm → gài bộc phá ----------
+  function updateSapper(un, dt) {
+    var SP = RULES.SAPPER, enemy = castleOf(other(un.side)), tun = un.tun;
+    un.phT += dt;
+    if (un.ph === 'dig') {
+      un.depth = clamp(un.phT / SP.digT, 0, 1);
+      if (un.atkT > 0.5) un.atkT = 0;                       // xẻng bổ liên tục
+      if (un.phT >= SP.digT) { un.ph = 'tunnel'; un.phT = 0; }
+      return;
+    }
+    var fi = frontColumn(enemy);
+    if (fi < 0) return;
+    var tx = enemy.cols[fi].x + brickW / 2;
+    if (un.ph === 'tunnel') {
+      var stepX = un.t.speed * dt;
+      if ((tx - un.x) * un.dir <= stepX) { un.x = tx; un.ph = 'plant'; un.phT = 0; un.atkT = 0; }
+      else un.x += un.dir * stepX;
+      tun.x1 = un.x;
+      // bụi đất phụt lên mặt đất ngay trên đầu hầm — dấu hiệu để bên kia bắn sập
+      un.dust -= dt;
+      if (un.dust <= 0) { un.dust = 0.2; puff(un.x + un.dir * 4, groundY - 2, '#b08a5a', 2, 35); }
+      return;
+    }
+    if (un.ph === 'plant') {
+      if (un.atkT > 0.5) un.atkT = 0;
+      if (un.phT < SP.plantT) return;
+      // BÙM: phá gạch đáy cột trước (gạch phía trên sụp xuống), hất văng lính địch đứng trên
+      var by = groundY - brickH * 0.5;
+      var res = damageArea(enemy, un.x, by, SP.blastDmg, brickW * SP.blastR);
+      for (var i = 0; i < S.units.length; i++) {
+        var o = S.units[i];
+        if (o.side !== un.side && !o.ug && o.hp > 0 && Math.abs(o.x - un.x) < brickW * 1.6) o.hp -= SP.blastDmg;
+      }
+      tun.blown = true; tun.active = false; tun.x1 = un.x;
+      puff(un.x, groundY - 4, '#ffb347', 18, 240); debris(un.x, groundY, '#7a5230', 12);
+      S.shake = Math.max(S.shake, 11); sfx('boom');
+      if (un.side === 'L') scoreHit(un.x, groundY - brickH * 3, res.destroyed, false);
+      floatText(un.x, groundY - brickH * 4.2, 'BỘC PHÁ! 💥', un.side === 'L' ? '#fff3a0' : '#ffd34d');
+      un.hp = 0; un.blown = true;
+    }
+  }
+  // Đạn rơi xuống đất tại x: sập hầm của đặc công bên `victim`. Trả về số đặc công bị chôn.
+  function caveIn(x, victim, by) {
+    var hits = RULES.caveHits(x, victim, S.units, RULES.SAPPER.caveR);
+    for (var i = 0; i < hits.length; i++) { hits[i].hp -= RULES.SAPPER.caveDmg; hits[i].hurt = 1; if (hits[i].hp <= 0) hits[i].caved = true; }
+    // đoạn hầm nằm dưới chỗ đạn rơi sụp xuống (chỉ để nhìn)
+    S.tunnels.forEach(function (t) {
+      if (x >= Math.min(t.x0, t.x1) - 6 && x <= Math.max(t.x0, t.x1) + 6 && t.caves.length < 6) t.caves.push(x);
+    });
+    var n = 0; for (var j = 0; j < hits.length; j++) if (hits[j].caved) n++;
+    if (n) {
+      S.shake = Math.max(S.shake, 7);
+      debris(x, groundY + 6, '#7a5230', 10);
+      floatText(x, groundY - 18, 'SẬP HẦM!' + (by === 'L' ? ' +' + RULES.CAVE_PTS * n : ''), '#ffb35c');
+      if (by === 'L') S.score += RULES.CAVE_PTS * n;
+    }
+    return n;
+  }
+
+  // ---------- lính gác trên tháp: tự bắn lính địch, không có thì bắn lính gác bên kia ----------
+  function buildGuards() {
+    S.guards = [];
+    ['L', 'R'].forEach(function (sd) {
+      G.cols.forEach(function (ci) { S.guards.push(newGuard(sd, castleOf(sd), ci)); });
+      var o = outpostOf(sd);
+      if (o) S.guards.push(newGuard(sd, o, o.cols.length - 1));
+    });
+  }
+  function newGuard(sd, fort, ci) {
+    return { side: sd, fort: fort, ci: ci, hp: G.hp, hpMax: G.hp, cd: rand(0.8, 1.8), atkT: 9, hurt: 0, lastHp: G.hp,
+      alive: true, respawn: 0, x: 0, y: groundY, born: 1, dir: sd === 'L' ? 1 : -1 };
+  }
+  function updateGuards(dt) {
+    for (var i = 0; i < S.guards.length; i++) {
+      var g = S.guards[i], col = g.fort.cols[g.ci];
+      g.x = col.x + brickW / 2;
+      if (!g.alive) {
+        if (col.bricks.length >= G.minBricks) {
+          g.respawn -= dt;
+          if (g.respawn <= 0) { g.alive = true; g.hp = g.hpMax; g.lastHp = g.hp; g.born = 0; g.cd = 1.2; g.y = col.bricks[col.bricks.length - 1].y;
+            puff(g.x, g.y - 8, '#ffffffaa', 8, 70); }
+        }
+        continue;
+      }
+      if (!col.bricks.length || g.hp <= 0) { killGuard(g); continue; }
+      g.y = col.bricks[col.bricks.length - 1].y;           // đứng trên viên gạch trên cùng (rơi theo khi gạch dưới vỡ)
+      if (g.hp < g.lastHp - 1e-6) g.hurt = 1;
+      g.lastHp = g.hp; g.atkT += dt; g.born += dt;
+      if (g.hurt > 0) g.hurt = Math.max(0, g.hurt - dt * 6);
+      g.cd -= dt;
+      if (g.cd > 0) continue;
+      var tg = RULES.guardTarget(g.side, g.x, g.y, G.range, S.units, S.guards);
+      if (!tg) { g.cd = 0.3; continue; }
+      g.cd = G.atkCd; g.atkT = 0;
+      var t = tg.t, ty = tg.kind === 'unit' ? groundY - t.t.r : t.y - 12 * GUARD_S;
+      g.dir = t.x >= g.x ? 1 : -1;
+      var sx = g.x + g.dir * 5, sy = g.y - 20 * GUARD_S;
+      var T = clamp(Math.abs(t.x - sx) / 380, 0.3, 0.75);
+      S.arrows.push({ side: g.side, x: sx, y: sy, vx: (t.x - sx) / T, vy: (ty - sy - 0.5 * (GRAV * 0.35) * T * T) / T,
+        dmg: G.dmg, life: 2, targetUnit: true, guard: true });
+    }
+  }
+  function killGuard(g) {
+    g.alive = false; g.respawn = G.respawn;
+    var col = g.fort.cols[g.ci];
+    puff(g.x, g.y - 10, TEAM_COL[g.side], 10, 140);
+    // rơi khỏi tháp: xác ngã ở chân tháp nếu tháp sập, không thì ngay trên đỉnh
+    S.dead.push({ type: 'archer', side: g.side, x: g.x, y: col.bricks.length ? g.y : groundY, dir: g.dir, s: GUARD_S, t: 0 });
+  }
+  var TEAM_COL = { L: '#4fa3ff', R: '#ff6b5b' };
+  // Đạn đại bác/bom bay sát lính gác địch ⇒ trúng trực tiếp (một lần mỗi viên).
+  function hitGuardsByBall(ball, victim) {
+    for (var i = 0; i < S.guards.length; i++) {
+      var g = S.guards[i];
+      if (!g.alive || g.side !== victim) continue;
+      var dx = g.x - ball.x, dy = (g.y - 12) - ball.y, rr = ball.r + 11;
+      if (dx * dx + dy * dy > rr * rr) continue;
+      g.hp -= ball.kind === 'cannon' ? 99 : 4; g.hurt = 1; ball.gHit = true;
+      if (g.hp <= 0 && ball.side === 'L') { S.score += RULES.GUARD_KILL_PTS; floatText(g.x, g.y - 34, 'HẠ LÍNH GÁC +' + RULES.GUARD_KILL_PTS, '#fff3a0'); }
+      else if (g.hp <= 0) floatText(g.x, g.y - 34, 'MẤT LÍNH GÁC!', '#ffd34d');
+    }
   }
   function fireCannon(side, tx, ty) {
     var src = side === 'L' ? S.cannonP : S.cannonE;
@@ -252,13 +421,13 @@
   cv.addEventListener('pointercancel', function () { if (S) S.aim = null; });
 
   var hintEl = document.getElementById('hint'), hintTmr = 0;
-  function flashHint(txt) { hintEl.textContent = txt; hintEl.style.opacity = '1'; hintTmr = 1.4; }
+  function flashHint(txt, secs) { hintEl.textContent = txt; hintEl.style.opacity = '1'; hintTmr = secs || 1.4; }
 
   // ---------- cards ----------
   function buildCards() {
     var host = document.getElementById('cards'); host.innerHTML = '';
     S.cardEls = {};
-    CARD_ORDER.forEach(function (key) {
+    cardOrder().forEach(function (key) {
       var t = UNIT_TYPES[key];
       var el = document.createElement('div'); el.className = 'card';
       el.innerHTML = (window.CastleSprites ? '<canvas class="ic spr" width="96" height="76"></canvas>' : '<div class="ic">' + t.ic + '</div>') +
@@ -290,15 +459,41 @@
       var threat = null, tx0 = -1;
       for (var q = 0; q < S.units.length; q++) { var pu = S.units[q]; if (pu.side === 'L' && pu.hp > 0 && pu.x > tx0) { tx0 = pu.x; threat = pu.type; } }
       var costs = {}; CARD_ORDER.forEach(function (key) { costs[key] = UNIT_TYPES[key].cost; });
-      var choice = RULES.aiPick(CARD_ORDER, ai.energy, threat, k, costs);
+      // đặc công AI chỉ ra khi còn cột để phá và không quá 2 cái cùng lúc
+      var nDig = 0; for (var q3 = 0; q3 < S.units.length; q3++) if (S.units[q3].side === 'R' && S.units[q3].ug) nDig++;
+      var opts = nDig >= 2 ? CARD_ORDER_ONLINE : CARD_ORDER;
+      var choice = RULES.aiPick(opts, ai.energy, threat, k, costs);
       if (choice.pick) { ai.energy -= UNIT_TYPES[choice.pick].cost; spawnUnit('R', choice.pick); }
       ai.deployTmr = choice.wait ? 0.4 : rand(4.2 - 3.2 * k, 6.0 - 4.4 * k);   // màn thấp: ra lính chậm, phí năng lượng ở trần
     }
+    // Đặc công người chơi: mỗi cái AI quyết một lần có "săn" không (màn cao hay săn hơn) và
+    // chỉ bắn MỘT phát xuống đất. Như người chơi, AI chỉ bắn được 60% sân phía mình
+    // ⇒ đặc công đã luồn sang dưới đất địch thì an toàn. Mục tiêu: màn 1 ~10% bị sập, màn 20 ~50%.
+    var dig = null;
+    if (S.field) for (var q2 = 0; q2 < S.units.length; q2++) {
+      var su = S.units[q2];
+      if (su.side !== 'L' || !su.ug || su.hp <= 0) continue;
+      if (!su.aiSeen) {
+        su.aiSeen = true; su.aiHunt = rand(0, 1) < 0.2 + 0.45 * k;
+        if (su.aiHunt) ai.fireTmr = Math.min(ai.fireTmr, rand(0.4, 1.5 - 0.8 * k));
+      }
+      if (su.aiHunt && !su.aiShot && su.x <= W * 0.6 && (!dig || su.x > dig.x)) dig = su;
+    }
     if (ai.fireTmr <= 0) {
+      var scatter = brickW * (2.4 - 2.15 * k); // màn 1 bắn trượt nhiều, màn 20 gần như trúng
       var fi = frontColumn(S.left);
-      if (fi >= 0) {
+      if (dig) {
+        // bắn xuống đất ngay trên đầu hầm, đón đầu theo tốc độ đào
+        dig.aiShot = true;
+        var T = clamp(Math.abs(dig.x - S.cannonE.x) / 360, 0.55, 1.5);
+        var lead = dig.ph === 'tunnel' ? dig.dir * dig.t.speed * T : 0;
+        var ds = brickW * (3.2 - 1.4 * k);
+        fireCannon('R', Math.min(W * 0.6, dig.x + lead + rand(-ds, ds)), groundY);
+      } else if (S.outL && bricks(S.outL) > 0 && rand(0, 1) < 0.4) {
+        var oc = S.outL.cols[frontColumn(S.outL)];
+        fireCannon('R', oc.x + brickW / 2 + rand(-scatter, scatter), groundY - oc.bricks.length * brickH * rand(0.3, 1.05));
+      } else if (fi >= 0) {
         var col = S.left.cols[fi];
-        var scatter = brickW * (2.4 - 2.15 * k); // màn 1 bắn trượt nhiều, màn 20 gần như trúng
         var tx = col.x + brickW / 2 + rand(-scatter, scatter);
         var ty = groundY - (col.bricks.length) * brickH * rand(0.35, 0.95);
         fireCannon('R', tx, ty);
@@ -327,15 +522,22 @@
       var steps = 3; var sdt = dt / steps; var gone = false;
       for (var s = 0; s < steps && !gone; s++) {
         ball.vy += GRAV * sdt; ball.x += ball.vx * sdt; ball.y += ball.vy * sdt; ball.life -= sdt;
-        var target = ball.side === 'L' ? S.right : S.left;
-        var res = damageArea(target, ball.x, ball.y, ball.dmg, ball.r + brickW * (ball.kind === 'bomb' ? 0.5 : 0.6));
+        var tside = other(ball.side);
+        if (S.field && !ball.gHit) hitGuardsByBall(ball, tside);
+        var res = hitForts(tside, ball.x, ball.y, ball.dmg, ball.r + brickW * (ball.kind === 'bomb' ? 0.5 : 0.6));
         if (res.touched > 0) {
           var big = ball.kind !== 'bomb';
           puff(ball.x, ball.y, '#ffd98a', big ? 16 : 10, 220); S.shake = Math.max(S.shake, big ? 9 : 5); sfx('boom');
           if (ball.side === 'L') scoreHit(ball.x, ball.y, res.destroyed, ball.kind === 'cannon');
           else floatText(ball.x, ball.y - 10, big ? 'BÙM!' : '💥', '#ffd34d');
           gone = true;
-        } else if (ball.y >= groundY - 2) { puff(ball.x, groundY, '#caa66a', 10, 120); S.shake = Math.max(S.shake, 4); if (ball.side === 'L' && ball.kind === 'cannon') resetCombo(); gone = true; }
+        } else if (ball.y >= groundY - 2) {
+          var caved = S.field ? caveIn(ball.x, tside, ball.side) : 0;
+          puff(ball.x, groundY, '#caa66a', 10, 120); S.shake = Math.max(S.shake, 4);
+          if (caved) sfx('boom');
+          else if (ball.side === 'L' && ball.kind === 'cannon' && !ball.gHit) resetCombo();
+          gone = true;
+        }
         else if (ball.x < -30 || ball.x > W + 30 || ball.life <= 0) gone = true;
       }
       if (gone) S.balls.splice(i, 1);
@@ -346,7 +548,9 @@
       var un = S.units[u];
       if (un.hp <= 0) { killUnit(un); S.units.splice(u, 1); continue; }
       un.cd = Math.max(0, un.cd - dt); un.bob += dt * 8;
-      var enemyCastle = un.side === 'L' ? S.right : S.left;
+      if (un.t.kind === 'sapper') { updateSapper(un, dt); continue; }
+      // tiền đồn còn đứng thì phải phá nó trước rồi mới tới lâu đài
+      var enemyCastle = frontFort(other(un.side));
 
       // artillery (bomber): march to standoff range, then lob bombs at the castle
       if (un.t.kind === 'artillery') {
@@ -366,7 +570,7 @@
       // find nearest opposing unit ahead
       var foe = null, foeDist = 1e9;
       for (var v = 0; v < S.units.length; v++) {
-        var o = S.units[v]; if (o.side === un.side || o.hp <= 0) continue;
+        var o = S.units[v]; if (o.side === un.side || o.hp <= 0 || o.ug) continue;   // dưới hầm: không với tới
         var d = (o.x - un.x) * un.dir; // ahead if positive
         if (d >= -un.t.r && d < foeDist) { foeDist = d; foe = o; }
       }
@@ -403,17 +607,26 @@
       var hitUnit = false;
       if (ar.targetUnit) {
         for (var w = 0; w < S.units.length; w++) {
-          var tu = S.units[w]; if (tu.side === ar.side || tu.hp <= 0) continue;
+          var tu = S.units[w]; if (tu.side === ar.side || tu.hp <= 0 || tu.ug) continue;
           if (Math.abs(tu.x - ar.x) < tu.t.r && Math.abs(tu.y - ar.y) < tu.t.r) { tu.hp -= ar.dmg; puff(ar.x, ar.y, '#fff', 4, 60); hitUnit = true; break; }
         }
+        // lính gác trên tháp (thân cao ~26px tính từ chân)
+        if (!hitUnit && S.guards) for (var gi = 0; gi < S.guards.length; gi++) {
+          var gg = S.guards[gi]; if (gg.side === ar.side || !gg.alive) continue;
+          if (Math.abs(gg.x - ar.x) < 8 && ar.y > gg.y - 28 * GUARD_S && ar.y < gg.y + 2) {
+            gg.hp -= ar.dmg; puff(ar.x, ar.y, '#fff', 4, 60); hitUnit = true;
+            if (gg.hp <= 0 && ar.side === 'L') { S.score += 20; floatText(gg.x, gg.y - 34, 'HẠ LÍNH GÁC +20', '#fff3a0'); }
+            break;
+          }
+        }
       } else {
-        var tc = ar.side === 'L' ? S.right : S.left;
-        var ares = damageArea(tc, ar.x, ar.y, ar.dmg, brickW * 0.5);
+        var ares = hitForts(other(ar.side), ar.x, ar.y, ar.dmg, brickW * 0.5);
         if (ares.touched > 0) { puff(ar.x, ar.y, '#ffd98a', 4, 80); if (ar.side === 'L' && ares.destroyed) S.score += ares.destroyed * 10; hitUnit = true; }
       }
       if (hitUnit || ar.y >= groundY || ar.x < -20 || ar.x > W + 20 || ar.life <= 0) S.arrows.splice(a, 1);
     }
 
+    if (S.field) updateGuards(dt);
     stepFx(dt);
 
     // ---- win check ----
@@ -438,7 +651,7 @@
 
   // ---- dùng chung cho đấu máy + online: gạch rơi, hạt, chữ nổi, hoạt ảnh lính ----
   function settleBricks(dt) {
-    [S.left, S.right].forEach(function (c) {
+    forts().forEach(function (c) {
       c.cols.forEach(function (col) {
         for (var j = 0; j < col.bricks.length; j++) {
           var b = col.bricks[j];
@@ -477,6 +690,11 @@
     }
   }
   function killUnit(un) {
+    if (un.ug) {                       // đặc công chết dưới hầm: nổ bộc phá xong hoặc bị chôn
+      if (un.tun) un.tun.active = false;
+      if (!un.blown) puff(un.x, laneY(un.lane), '#7a5230', 10, 90);
+      return;
+    }
     puff(un.x, groundY - un.t.r, un.t.col, 12, 170);
     S.dead.push({ type: un.type, side: un.side, x: un.x, dir: un.dir, s: unitScale(un), t: 0 });
   }
@@ -500,7 +718,7 @@
       for (var j = 0; j < col.bricks.length; j++) {
         var b = col.bricks[j];
         var x = col.x, y = b.y;
-        var t = b.hp / BRICK_HP;
+        var t = Math.min(1, b.hp / (c.brickHp || BRICK_HP));
         // base stone colour, darker when damaged
         var sk = c.side === 'L' ? SKIN : RULES.SKINS.default;
         var base = sk[c.side];
@@ -512,8 +730,8 @@
         skinDetail(sk.pattern, x, y);
         if (b.flash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (b.flash / 0.12 * 0.6) + ')'; roundRect(x + 1, y + 1, brickW - 2, brickH - 2, 3); ctx.fill(); }
       }
-      // flag on the middle (tallest) column
-      if (i === ((c.cols.length - 1) >> 1) && col.bricks.length) {
+      // flag on the middle (tallest) column — tiền đồn không cắm cờ (lính gác đứng trên đỉnh)
+      if (!c.outpost && i === ((c.cols.length - 1) >> 1) && col.bricks.length) {
         var topY = col.bricks[col.bricks.length - 1].y;
         var fx = col.x + brickW / 2;
         ctx.strokeStyle = '#5b4636'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, topY); ctx.lineTo(fx, topY - 20); ctx.stroke();
@@ -580,19 +798,23 @@
     ctx.fillStyle = '#a7d7a0'; hill(0.2, 0.62); hill(0.55, 0.66); hill(0.85, 0.6);
     // ground
     ctx.fillStyle = '#6bbf59'; ctx.fillRect(-2000, groundY, W + 4000, 4000);
+    if (UG) drawUnderground();
     ctx.fillStyle = '#5aa84a'; ctx.fillRect(-2000, groundY, W + 4000, 6);
 
     if (S) {
+      if (S.field) drawTunnels();
       drawCastle(S.left, '#3aa0ff');
       drawCastle(S.right, '#ff4d4d');
+      if (S.outL) { drawCastle(S.outL, '#3aa0ff'); drawCastle(S.outR, '#ff4d4d'); }
+      if (S.field) S.guards.forEach(drawGuard);
       // cannons (player barrel tracks the aim / last shot)
       var pAng = S.aim ? Math.atan2(S.aim.y - S.cannonP.y, S.aim.x - S.cannonP.x) : (S.aimAngle != null ? S.aimAngle : -0.85);
       drawCannon(S.cannonP, '#2b7fe0', S.cannonCd > 0, pAng);
       drawCannon(S.cannonE, '#c23030', false, S.aimAngleE != null ? S.aimAngleE : -2.25);
       if (window.CastleSprites) S.dead.forEach(function (d) {
-        CastleSprites.draw(ctx, d.type, { x: d.x, y: groundY, s: d.s, dir: d.dir, team: d.side, walk: 0, moving: false, atk: 9, dead: d.t, t: TNOW });
+        CastleSprites.draw(ctx, d.type, { x: d.x, y: d.y != null ? d.y : groundY, s: d.s, dir: d.dir, team: d.side, walk: 0, moving: false, atk: 9, dead: d.t, t: TNOW });
       });
-      S.units.forEach(drawUnit);
+      S.units.forEach(function (u) { if (!u.ug) drawUnit(u); });
       if (S.aim && S.running && !S.over) drawAimPreview();
       // arrows
       ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 2.5;
@@ -613,6 +835,73 @@
     }
     ctx.restore();
     drawHudText();
+  }
+  // ---------- dải đất cắt lớp + hầm ----------
+  // Sỏi đá cố định theo toạ độ (băm số) để không nhấp nháy giữa các khung hình.
+  function hash(n) { var x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
+  function drawUnderground() {
+    var g = ctx.createLinearGradient(0, groundY, 0, groundY + UG + 80);
+    g.addColorStop(0, '#9a6a3f'); g.addColorStop(0.55, '#7a5230'); g.addColorStop(1, '#5b3b22');
+    ctx.fillStyle = g; ctx.fillRect(-2000, groundY + 4, W + 4000, 4000);
+    ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(-2000, groundY + UG * 0.55, W + 4000, 2);
+    for (var i = 0; i < 46; i++) {
+      var px = hash(i) * W, py = groundY + 10 + hash(i + 99) * (UG + 50), r = 1.5 + hash(i + 7) * 2.8;
+      ctx.fillStyle = hash(i + 3) > 0.5 ? 'rgba(60,38,20,.55)' : 'rgba(200,170,130,.25)';
+      ctx.beginPath(); ctx.ellipse(px, py, r * 1.3, r, 0, 0, 6.29); ctx.fill();
+    }
+    // móng đá dưới hai lâu đài
+    if (S && S.left) [S.left, S.right].forEach(function (c) {
+      var x0 = Math.min(c.cols[0].x, c.cols[c.cols.length - 1].x) - 3, w = c.cols.length * brickW + 6;
+      ctx.fillStyle = 'rgba(70,70,80,.45)'; roundRect(x0, groundY + 3, w, 9, 3); ctx.fill();
+    });
+  }
+  function drawTunnels() {
+    var th = tunH();
+    for (var i = 0; i < S.tunnels.length; i++) {
+      var t = S.tunnels[i], y = laneY(t.lane), a = Math.min(t.x0, t.x1), b = Math.max(t.x0, t.x1);
+      ctx.fillStyle = t.active ? '#2e1d10' : 'rgba(46,29,16,.75)';
+      ctx.fillRect(t.x0 - th * 0.42, groundY + 2, th * 0.84, y - groundY);           // giếng đào xuống
+      roundRect(a - th * 0.45, y - th / 2, b - a + th * 0.9, th, th * 0.45); ctx.fill();
+      // cột chống bằng gỗ
+      ctx.fillStyle = '#a7743f';
+      for (var x = a + 12; x < b - 4; x += 22) { ctx.fillRect(x, y - th / 2 + 1, 2, th - 2); ctx.fillRect(x - 3, y - th / 2 + 1, 8, 2); }
+      // đoạn bị đạn làm sập: đất đá lấp kín
+      for (var c = 0; c < t.caves.length; c++) {
+        ctx.fillStyle = '#6b4626';
+        for (var k = 0; k < 5; k++) { ctx.beginPath(); ctx.arc(t.caves[c] + (k - 2) * th * 0.35, y + hash(c * 7 + k) * 4 - 2, th * 0.38, 0, 6.29); ctx.fill(); }
+      }
+      if (t.blown) {   // hố bộc phá ở đầu hầm
+        ctx.fillStyle = '#3a2412'; ctx.beginPath(); ctx.ellipse(t.x1, groundY + 3, brickW * 0.9, 6, 0, 0, Math.PI); ctx.fill();
+      }
+    }
+    // đặc công đang dưới hầm
+    for (var u = 0; u < S.units.length; u++) {
+      var un = S.units[u]; if (!un.ug || un.hp <= 0) continue;
+      var floor = laneY(un.lane) + th / 2 - 1;
+      var fy = un.ph === 'dig' ? groundY + (floor - groundY) * un.depth : floor;
+      // đèn pin trước mặt
+      var lg = ctx.createRadialGradient(un.x + un.dir * 10, fy - 7, 1, un.x + un.dir * 10, fy - 7, 22);
+      lg.addColorStop(0, 'rgba(255,230,150,.45)'); lg.addColorStop(1, 'rgba(255,230,150,0)');
+      ctx.fillStyle = lg; ctx.fillRect(un.x - 30, fy - 30, 60, 34);
+      if (window.CastleSprites) CastleSprites.draw(ctx, 'sapper', { x: un.x, y: fy, s: (th - 2) / 30, dir: un.dir, team: un.side,
+        walk: un.walk, moving: un.ph === 'tunnel', atk: un.ph === 'tunnel' ? 9 : un.atkT, hurt: un.hurt, lean: un.ph === 'tunnel' ? 0.45 : 0, t: TNOW + un.bob });
+      if (un.ph === 'plant') {   // bộc phá đang cháy ngòi
+        var bl = (TNOW * 10 | 0) % 2 === 0;
+        ctx.fillStyle = '#c0392b'; ctx.fillRect(un.x + un.dir * 6 - 3, fy - 8, 6, 8);
+        ctx.fillStyle = bl ? '#ffde59' : '#ff7a2f'; ctx.beginPath(); ctx.arc(un.x + un.dir * 6, fy - 10, 2.2, 0, 6.29); ctx.fill();
+      }
+    }
+  }
+  function drawGuard(g) {
+    if (!g.alive || !window.CastleSprites) return;
+    var pop = g.born < 0.3 ? 0.5 + 0.5 * (g.born / 0.3) : 1;
+    CastleSprites.draw(ctx, 'archer', { x: g.x, y: g.y, s: GUARD_S * pop, dir: g.dir, team: g.side, walk: 0, moving: false,
+      atk: g.atkT, hurt: g.hurt, t: TNOW + g.ci * 0.7 });
+    if (g.hp < g.hpMax) {
+      var bw = 16, top = g.y - 36 * GUARD_S, f = clamp(g.hp / g.hpMax, 0, 1);
+      ctx.fillStyle = '#0008'; ctx.fillRect(g.x - bw / 2 - 1, top - 1, bw + 2, 4);
+      ctx.fillStyle = g.side === 'L' ? '#7fe08a' : '#ff7a6b'; ctx.fillRect(g.x - bw / 2, top, bw * f, 2);
+    }
   }
   function hill(cx, cy) { ctx.beginPath(); ctx.ellipse(W * cx, H * cy, W * 0.42, H * 0.16, 0, 0, 6.29); ctx.fill(); }
   function drawCannon(pos, col, cooling, angle) {
@@ -699,6 +988,7 @@
       online: true, running: false, over: false, time: RULES.ROUND, energy: RULES.START_ENERGY, overtime: false, finalRush: false,
       cannonCd: 0, shake: 0, left: buildCastle('L'), right: buildCastle('R'),
       units: [], balls: [], arrows: [], parts: [], floats: [], dead: [],
+      field: false, outL: null, outR: null, guards: [], tunnels: [], sapperN: 0,   // online: luật cổ điển
       level: 'ONLINE', mode: 'online', lv: RULES.matchLevels('standard', null, 1),
       score: 0, combo: 0, comboTmr: 0, aim: null, aimAngle: null, hpL: 1, hpR: 1, cardEls: null, result: null
     };
@@ -987,6 +1277,8 @@
     S = {
       running: true, over: false, time: ROUND, energy: RULES.START_ENERGY, overtime: false, overtimeUsed: false, finalRush: false, otStart: null, result: null, cannonCd: 0, shake: 0,
       left: buildCastle('L'), right: buildCastle('R'),
+      // chiến trường hầm: tiền đồn + lính gác + hầm của đặc công
+      field: true, outL: buildOutpost('L'), outR: buildOutpost('R'), guards: [], tunnels: [], sapperN: 0,
       units: [], balls: [], arrows: [], parts: [], floats: [], dead: [],
       ai: { energy: RULES.START_ENERGY, deployTmr: rand(1.5, 2.5), fireTmr: rand(2, 3) },
       aiSkill: skill, level: LEVEL, mode: MODE, lv: RULES.matchLevels(MODE, ownedLevels(), LEVEL),
@@ -994,9 +1286,14 @@
       score: 0, combo: 0, comboTmr: 0, aim: null, aimAngle: null,
       hpL: 1, hpR: 1, cardEls: null
     };
+    buildGuards();
     resize();                     // trận trước có thể là online (thế giới cố định)
     buildCards();
-    flashHint((MODE === 'standard' ? 'ĐẤU CHUẨN (mọi quân cấp 5)' : 'MÀN ' + LEVEL) + ' — kéo phía địch để ngắm bắn 💥');
+    var tips = parseInt(lsGet('cb_tip_tunnel', '0'), 10) || 0;
+    if (tips < 3) {               // 3 trận đầu: giới thiệu hầm + tiền đồn
+      lsSet('cb_tip_tunnel', String(tips + 1));
+      flashHint('MỚI ⛏️ Đặc công đào hầm sang phá lâu đài — bắn xuống đất để SẬP HẦM địch!', 4.2);
+    } else flashHint((MODE === 'standard' ? 'ĐẤU CHUẨN (mọi quân cấp 5)' : 'MÀN ' + LEVEL) + ' — kéo phía địch để ngắm bắn 💥');
   }
   function endGame(result, ko) {
     if (S.over) return;
@@ -1086,7 +1383,8 @@
     deploy: function (k) { tryDeploy(k); },
     fire: function (x, y) { if (S.cannonCd <= 0) { fireCannon('L', x, y); S.cannonCd = CANNON_CD; return true; } return false; },
     frontColumn: function (side) { var c = side === 'R' ? S.right : S.left; var i = frontColumn(c); return i < 0 ? null : { x: c.cols[i].x, n: c.cols[i].bricks.length }; },
-    geo: function () { return { W: W, H: H, groundY: groundY, brickW: brickW, brickH: brickH }; },
+    geo: function () { return { W: W, H: H, groundY: groundY, brickW: brickW, brickH: brickH, UG: UG, lanes: [laneY(0), laneY(1)] }; },
+    spawn: function (side, k) { spawnUnit(side, k); },
     UNIT_TYPES: UNIT_TYPES, CARD_ORDER: CARD_ORDER
   };
 

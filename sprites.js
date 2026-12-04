@@ -19,7 +19,7 @@
   };
   var INK = '#1d1626', SKIN = '#f6cfa4', SKIN_D = '#d9a578', STEEL = '#d5dde6', STEEL_D = '#8996a6',
     WOOD = '#8b5a2f', WOOD_D = '#5e3b1d', LEATHER = '#7a4a26';
-  var ATK_DUR = { knight: 0.42, rusher: 0.34, archer: 0.6, bomber: 0.75, giant: 0.8 };
+  var ATK_DUR = { knight: 0.42, rusher: 0.34, archer: 0.6, bomber: 0.75, giant: 0.8, sapper: 0.5 };
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
@@ -219,7 +219,43 @@
     c.restore();
   }
 
-  var RIG = { knight: knight, rusher: rusher, archer: archer, bomber: bomber, giant: giant };
+  // Đặc công: nón lá, ba lô bộc phá, xẻng. Đòn = một nhát xẻng (đào đất / gài bộc phá).
+  function sapper(c, o, tm) {
+    var w = o.moving ? o.walk : 0, sw = Math.sin(w), bob = o.moving ? Math.abs(Math.cos(w)) * 1.2 : Math.sin(o.t * 2) * 0.4;
+    var p = clamp(o.atk / ATK_DUR.sapper, 0, 1), atking = o.atk < ATK_DUR.sapper;
+    // góc tay (0 = thẳng xuống): cầm xẻng chéo trước; đào = đâm xuống trước rồi hất ngược lên
+    var arm = !atking ? 1.15 + sw * 0.12 : p < 0.4 ? 1.15 - ease(p / 0.4) * 0.95 : 0.2 + ease((p - 0.4) / 0.6) * 1.6;
+    limb(c, -2.4, -10, sw * 0.6, 10, 3.1, '#3f4a2c');
+    limb(c, 2.4, -10, -sw * 0.6, 10, 3.1, '#3f4a2c');
+    c.translate(0, -bob);
+    // ba lô bộc phá: 3 thỏi đỏ buộc dây
+    RR(c, -10, -22, 6, 11, 1.6, '#6b4a2a', 1.2);
+    for (var k = 0; k < 3; k++) RR(c, -9.6 + k * 1.8, -24.5, 1.6, 4, 0.6, '#c0392b', 0.6);
+    L(c, -10, -17, -4, -17, 0.9, '#d8c08a');
+    RR(c, -5, -21, 10, 12, 3, tm.main);                           // áo
+    RR(c, -5, -12.6, 10, 2.4, 1, LEATHER, 1);                      // thắt lưng
+    c.fillStyle = tm.trim; c.fillRect(-1, -12.5, 2, 2.2);
+    E(c, 0.5, -25, 4.8, 4.8, SKIN);                                // đầu
+    // nón lá: tam giác bẹt, vành rộng, có quai
+    P(c, [-8.5, -27.2, 9.5, -27.2, 0.6, -35], '#ecd79b', 1.2);
+    c.strokeStyle = 'rgba(150,110,40,.55)'; c.lineWidth = 0.7; c.beginPath();
+    c.moveTo(-4.3, -27.4); c.lineTo(-1.6, -31); c.moveTo(5.3, -27.4); c.lineTo(2.8, -31); c.stroke();
+    L(c, -3, -26, 0, -21.2, 0.5, '#7a5a2a');
+    eye(c, 3.2, -24.4, o.t + 0.4);
+    // xẻng: cán gỗ theo hướng tay, lưỡi thép ở đầu
+    var hand = limb(c, 1, -18.5, arm, 7, 2.6, SKIN);
+    var dx = Math.sin(arm), dy = Math.cos(arm);
+    L(c, hand[0] - dx * 7, hand[1] - dy * 7, hand[0] + dx * 9, hand[1] + dy * 9, 1.6, WOOD);
+    c.save(); c.translate(hand[0] + dx * 11, hand[1] + dy * 11); c.rotate(-arm);
+    P(c, [-2.6, -2.5, 2.6, -2.5, 2.2, 2.4, 0, 4.2, -2.2, 2.4], STEEL, 1);
+    c.restore();
+    if (atking && p > 0.45 && p < 0.9) {                           // đất văng
+      c.fillStyle = '#9a6a3f';
+      for (var d = 0; d < 3; d++) c.fillRect(hand[0] + dx * 12 - 2 + d * 2.5, hand[1] + dy * 12 - 4 - (p - 0.45) * 18 - d * 1.5, 1.8, 1.8);
+    }
+  }
+
+  var RIG = { knight: knight, rusher: rusher, archer: archer, bomber: bomber, giant: giant, sapper: sapper };
 
   function draw(ctx, type, o) {
     var rig = RIG[type]; if (!rig) return;
@@ -236,6 +272,7 @@
     // trúng đòn: giật lùi + nháy sáng
     var hurt = o.hurt || 0;
     if (hurt > 0) ctx.translate(-o.dir * hurt * 2.2, 0);
+    if (o.lean) ctx.rotate((o.dir < 0 ? -1 : 1) * o.lean);   // khom người (bò trong hầm)
     ctx.scale(s * (o.dir < 0 ? -1 : 1), s);
     if (hurt > 0.05 && 'filter' in ctx) ctx.filter = 'brightness(' + (1 + hurt * 1.6).toFixed(2) + ')';
     rig(ctx, o, tm);
@@ -243,7 +280,7 @@
   }
 
   // Thẻ bài: lính đứng tại chỗ bước nhịp, cứ ~2,4s vung một đòn. Vẽ vào canvas nhỏ.
-  var CARD_FIT = { knight: [0.92, 0.9], rusher: [0.66, 0.92], archer: [0.92, 0.9], bomber: [0.9, 0.9], giant: [0.6, 0.98] };
+  var CARD_FIT = { knight: [0.92, 0.9], rusher: [0.66, 0.92], archer: [0.92, 0.9], bomber: [0.9, 0.9], giant: [0.6, 0.98], sapper: [0.88, 0.9] };
   function drawCard(cv, type, team, t, ready) {
     var c = cv.getContext('2d'), w = cv.width, h = cv.height;
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);

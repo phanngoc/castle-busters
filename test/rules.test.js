@@ -55,3 +55,47 @@ test('AI khắc chế: skill cao luôn ra lính khắc chế khi đủ tiền', 
   // thiếu tiền cho lính khắc chế ở skill cao ⇒ để dành
   assert.deepStrictEqual(R.aiPick(opts, 2, 'knight', 1, costs, () => 0.01), { wait: true });
 });
+
+test('lính gác: giữ nhà trước — lính địch gần nhất trong tầm, bỏ qua lính dưới hầm', () => {
+  const units = [
+    { side: 'R', x: 260, hp: 5 },
+    { side: 'R', x: 200, hp: 5, ug: true },     // dưới hầm: không thấy
+    { side: 'L', x: 120, hp: 5 },               // phe mình
+    { side: 'R', x: 230, hp: 0 }                // đã chết
+  ];
+  const guards = [{ side: 'R', x: 250, y: 400, alive: true }];
+  const t = R.guardTarget('L', 100, 400, 180, units, guards);
+  assert.strictEqual(t.kind, 'unit');
+  assert.strictEqual(t.t.x, 260);
+});
+
+test('lính gác: không có lính địch trong tầm thì bắn lính gác địch (bắn nhau qua sân)', () => {
+  const guards = [
+    { side: 'R', x: 300, y: 400, alive: true },
+    { side: 'R', x: 240, y: 410, alive: true },
+    { side: 'R', x: 200, y: 400, alive: false },
+    { side: 'L', x: 120, y: 400, alive: true }
+  ];
+  const t = R.guardTarget('L', 100, 400, 180, [{ side: 'R', x: 400, hp: 9 }], guards);
+  assert.strictEqual(t.kind, 'guard');
+  assert.strictEqual(t.t.x, 240);
+  assert.strictEqual(R.guardTarget('L', 100, 400, 100, [], guards), null);   // ngoài tầm
+});
+
+test('sập hầm: chỉ trúng đặc công phe bị bắn, đang dưới hầm, trong bán kính', () => {
+  const units = [
+    { side: 'R', x: 250, hp: 6, ug: true },
+    { side: 'R', x: 300, hp: 6, ug: true },     // quá xa
+    { side: 'R', x: 255, hp: 6 },               // trên mặt đất
+    { side: 'L', x: 250, hp: 6, ug: true }      // phe người bắn
+  ];
+  const hits = R.caveHits(260, 'R', units, R.SAPPER.caveR);
+  assert.deepStrictEqual(hits.map(u => u.x), [250]);
+  assert.ok(R.SAPPER.caveDmg >= R.SAPPER.hp, 'trúng là sập: đặc công cấp 1 chết ngay');
+});
+
+test('tiền đồn: đại bác vẫn phá được 1 viên/phát, làn hầm xoay vòng', () => {
+  assert.ok(3 >= R.OUTPOST.brickHp, 'CANNON_DMG (3) phải ≥ máu gạch tiền đồn');
+  assert.ok(R.SAPPER.blastDmg >= R.OUTPOST.brickHp);
+  assert.deepStrictEqual([0, 1, 2, 3, -1].map(R.tunnelLane), [0, 1, 0, 1, 1]);
+});

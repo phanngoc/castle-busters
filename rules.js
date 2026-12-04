@@ -127,6 +127,46 @@
     var cols = R.CASTLE_HEIGHTS.map(function (h) { return { bricks: h, hp: brickHp || 2 }; });
     return { skin: R.SKINS[skinId] ? skinId : 'default', cols: cols, total: R.CASTLE_HEIGHTS.reduce(function (a, b) { return a + b; }, 0) };
   };
+  // ---- Chiến trường hầm (04/12/2026) — CHỈ chế độ đấu máy; online (sim.js) vẫn luật cổ điển ----
+  // Đặc công: đào hầm dưới đất (lính/tên/lính gác không với tới), luồn qua tiền đồn tới
+  // dưới chân cột trước của lâu đài địch, gài bộc phá. Khắc chế: bắn đạn xuống đất ngay
+  // trên đầu nó ⇒ sập hầm. blastR tính theo bề rộng viên gạch.
+  R.SAPPER = { cost: 3, hp: 6, speed: 46, digT: 0.55, plantT: 0.9, blastDmg: 4, blastR: 1.35, caveR: 34, caveDmg: 8 };
+  R.TUNNEL_LANES = 2;
+  // Lính gác: cung thủ đứng trên tháp (cột 1 và 3 của lâu đài + đỉnh tiền đồn), tự bắn.
+  // Cột còn < minBricks viên thì không lên gác lại được.
+  R.GUARD = { hp: 8, dmg: 1, atkCd: 1.6, range: 180, respawn: 12, minBricks: 2, cols: [1, 3] };
+  // Tiền đồn: tháp nhỏ chắn trước lâu đài. Gạch cứng hơn (CANNON_DMG 3 vẫn ≥ brickHp).
+  // KHÔNG tính vào HP thắng/thua — chỉ là lá chắn + chòi gác.
+  R.OUTPOST = { heights: [6], brickHp: 3, gap: 0.45 };
+  R.CAVE_PTS = 40; R.GUARD_KILL_PTS = 50;
+
+  // Lính gác chọn mục tiêu. Ưu tiên giữ nhà: lính địch trên mặt đất gần nhất trong tầm;
+  // không có thì lính gác địch gần nhất trong tầm (hai bên bắn nhau qua sân).
+  // Lính dưới hầm (ug) không ai nhìn thấy. Trả về { kind: 'unit'|'guard', t } hoặc null.
+  R.guardTarget = function (side, gx, gy, range, units, guards) {
+    var best = null, bd = 1e9, i, d;
+    for (i = 0; i < units.length; i++) {
+      var u = units[i];
+      if (u.side === side || u.hp <= 0 || u.ug) continue;
+      d = Math.abs(u.x - gx);
+      if (d <= range && d < bd) { bd = d; best = u; }
+    }
+    if (best) return { kind: 'unit', t: best };
+    for (i = 0; i < guards.length; i++) {
+      var g = guards[i];
+      if (g.side === side || !g.alive) continue;
+      d = Math.sqrt((g.x - gx) * (g.x - gx) + (g.y - gy) * (g.y - gy));
+      if (d <= range && d < bd) { bd = d; best = g; }
+    }
+    return best ? { kind: 'guard', t: best } : null;
+  };
+  // Đạn rơi xuống đất tại x: những đặc công của bên `victim` đang dưới hầm trong bán kính r.
+  R.caveHits = function (x, victim, units, r) {
+    return units.filter(function (u) { return u.side === victim && u.ug && u.hp > 0 && Math.abs(u.x - x) <= r; });
+  };
+  R.tunnelLane = function (n) { return ((n | 0) % R.TUNNEL_LANES + R.TUNNEL_LANES) % R.TUNNEL_LANES; };
+
   R.SHOP_LABEL = { cosmetic: '🎨 Trang trí', boost: '⏩ Tăng tốc', 'cosmetic+boost': '🎨 + ⏩' };
   R.shopLabel = function (kind) { return R.SHOP_LABEL[kind] || kind; };
   return R;
