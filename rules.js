@@ -178,6 +178,20 @@
   };
   R.AMMO_ORDER = ['ball', 'scatter', 'bomb'];
   R.fixAmmo = function (id, level) { var a = R.AMMO[id]; return a && (Number(level) || 1) >= a.unlock ? id : 'ball'; };
+  // Đồ đã mở (ngoài đồ khởi đầu) dưới dạng id 'u:giant' / 'a:bomb' / 's:sandstone' — để gắn
+  // nhãn MỚI cho thứ người chơi chưa xem trong Trang bị (người chơi cũ đã qua màn 3/5 từ trước
+  // khi có Trang bị sẽ không thấy màn chúc mừng mở khoá, 05/12/2026).
+  R.unlockIds = function (level, entitlements) {
+    var lv = Number(level) || 1, out = [];
+    R.unlockedUnits(lv).forEach(function (u) { if (R.DEFAULT_DECK.indexOf(u) < 0) out.push('u:' + u); });
+    R.AMMO_ORDER.forEach(function (a) { if (a !== 'ball' && lv >= R.AMMO[a].unlock) out.push('a:' + a); });
+    R.ownedSkins(entitlements, lv).forEach(function (s) { if (s !== 'default') out.push('s:' + s); });
+    return out;
+  };
+  R.unseenIds = function (level, entitlements, seen) {
+    var s = Array.isArray(seen) ? seen : [];
+    return R.unlockIds(level, entitlements).filter(function (id) { return s.indexOf(id) < 0; });
+  };
   // Thứ vừa mở khoá khi lên màn `to` (để chúc mừng ở màn kết).
   R.unlocksAt = function (to) {
     var out = [];
