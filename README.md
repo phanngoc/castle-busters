@@ -10,9 +10,33 @@ phá tường gạch. Toàn bộ hình học, vật lý và AI viết bằng cod
 ## Luật
 - Vòng đấu **60 giây**, ai còn nhiều HP lâu đài hơn thì thắng. HP = số viên gạch còn lại.
 - **Năng lượng** hồi ~1,05/giây, tối đa 10 — dùng để triển quân.
-- 5 loại quân: Kỵ binh 🐎 · Kiếm sĩ 🛡️ · Cung thủ 🏹 · Pháo thủ 💣 · Khổng lồ 🪓 (giá 2–5 năng lượng).
-- **Pháo** hồi 0,9s, bắn theo quỹ đạo vòng cung chịu trọng lực, phá gạch trực tiếp.
+- 6 loại quân: Kỵ binh 🐎 · Kiếm sĩ 🛡️ · Cung thủ 🏹 · Pháo thủ 💣 · Khổng lồ 🪓 · Đặc công ⛏️ (giá 2–5 năng lượng); mang 4 loại vào trận.
+- **Pháo** bắn theo quỹ đạo vòng cung chịu trọng lực, phá gạch trực tiếp. Đạn tròn hồi 0,9s; đạn chùm 1,4s; bom phá 1,7s.
 - Combo tính điểm giữ được trong 2,6 giây.
+
+## Đấu trường · Trang bị · Khinh khí cầu (04/12/2026)
+Học cách tựa game cùng thể loại tổ chức tiến trình (bài hướng dẫn trên sforum: trang bị có giới hạn ô,
+mở quân theo cấp đấu trường, lâu đài nhiều chủ đề, hiệu ứng ngẫu nhiên giữa trận). Toàn bộ hình vẽ đều tự làm bằng code.
+- **5 đấu trường**, mỗi 4 màn đổi một vùng: Đồng Cỏ → Sa Mạc Đỏ → Băng Nguyên → Rừng Tre → Núi Lửa. Mỗi vùng
+  có phông nền, hạt môi trường (phấn hoa, bụi cát, tuyết, lá tre, tàn lửa), chất liệu lâu đài địch và **đội hình AI** riêng (`rules.js ARENAS`).
+- **⚔️ Trang bị** (`loadout.js`): mang **4 trong 6 loại quân** + **1 loại đạn pháo** + giao diện lâu đài.
+  Khổng lồ mở ở màn 3, Đặc công ở màn 5; Đạn chùm (3 viên toả rộng) ở màn 4, Bom phá (nổ lan, trúng cả lính) ở màn 7.
+  Hai giao diện thưởng (không bán) là Sa Thạch (màn 9) và Hắc Thạch (màn 20). Thứ vừa mở khoá được báo ở màn kết.
+- **🎈 Khinh khí cầu tiếp tế** bay ngang trời mỗi ~16s. Bên nào bắn trúng trước thì nhận quà: 💣 3 phát đạn lớn
+  (nổ ×1.6), ⚡ +4 năng lượng, hoặc 🧱 sửa 3 gạch. AI cũng tranh quà, càng lên màn cao càng hay tranh. Không xuất hiện trong hiệp phụ.
+- Online 1v1 giữ luật cổ điển (5 quân, đạn tròn, không có khinh khí cầu); chỉ đổi phần nhìn.
+
+Cân bằng (bot `test/playtest.js` mang Khổng lồ từ màn 3): tỉ lệ thắng giảm dần theo đấu trường, khoảng 100% → 88% → 66% → 42% → 18%.
+Ba loại đạn ngang nhau trong nhiễu ±4/30 trận, nên chúng là lựa chọn lối chơi chứ không phải nâng cấp sức mạnh.
+
+## Hình: `castle-art.js`
+Phong cách flat-vector, viền mực `#1d1626` giống `sprites.js`, sáng trên-trái (`art.json`).
+- Gạch được render thành tile một lần cho mỗi bộ (chất liệu, biến thể, hàng chẵn/lẻ, mức nứt). Gạch xây so le, nứt dần khi mất máu, mẻ góc khi sắp vỡ.
+- Viền ngoài cả khối = hình chữ nhật mực nở 1.5px vẽ trước mỗi viên. Răng cưa trên đỉnh, mép vỡ lởm chởm khi mất viên đỉnh.
+  Tháp giữa có mái nhọn + cờ bay; khi mất đỉnh, mái rơi xuống. Có cổng gỗ, cửa sổ (sáng đèn ở Núi Lửa), lỗ châu mai, cờ treo,
+  đống đổ nát dưới chân cột. Tiền đồn có nẹp sắt và sàn gỗ cho lính gác.
+- Đại bác đặt trên giàn gỗ, chân giàn bám tới đỉnh gạch bên dưới. Nòng giật lùi và có lửa đầu nòng khi bắn; vòng vàng quanh pháo hiện thời gian nạp đạn.
+- Chỉ VẼ: không đổi số gạch, hitbox hay luật. Skin/chất liệu: `default, ice, redstone, bamboo, sandstone, obsidian`.
 
 ## Đấu Online 1v1
 - Bấm **⚔️ ĐẤU ONLINE** → platform tự ghép với người đang chờ (lệnh `quick` của gateway); chưa có ai thì
@@ -44,6 +68,8 @@ Mở `http://127.0.0.1:8789` — hoặc mở thẳng `index.html`, không cần 
 | `game.js` | Engine đấu máy (vật lý, AI, tính điểm) + render + client Đấu Online |
 | `sim.js` | Mô phỏng PvP thuần (server + test) |
 | `sprites.js` | Sprite lính có hoạt ảnh |
+| `castle-art.js` | Lâu đài, đại bác, phông nền đấu trường (chỉ vẽ) |
+| `loadout.js` | Màn ⚔️ Trang bị + diorama ở màn bắt đầu |
 | `server/room.part.js` | Room module: vòng đời trận online; `build-room.js` ghép thành `server/room.js` |
 | `index.html` | UI portrait tiếng Việt, tối ưu cảm ứng |
 | `server.js` | Static file server zero-dependency |

@@ -67,6 +67,7 @@
   R.aiPick = function (opts, energy, threat, skill, costs, rnd) {
     rnd = rnd || Math.random;
     var counter = threat ? R.COUNTER[threat] : null;
+    if (counter && opts.indexOf(counter) < 0) counter = null;   // đội hình AI không có quân khắc chế
     if (counter && rnd() < 0.25 + 0.7 * skill) {
       if (costs[counter] <= energy) return { pick: counter };
       if (rnd() < skill) return { wait: true };
@@ -114,13 +115,100 @@
     default:  { name: 'Đá Xám', sku: null, L: [120, 150, 200], R: [200, 130, 120], mortar: 'rgba(255,255,255,.10)', pattern: 'plain' },
     ice:      { name: 'Gạch Băng', sku: 'castle.skin.ice', L: [150, 215, 245], R: [150, 215, 245], mortar: 'rgba(255,255,255,.35)', pattern: 'ice' },
     redstone: { name: 'Đá Đỏ', sku: 'castle.skin.redstone', L: [178, 58, 48], R: [178, 58, 48], mortar: 'rgba(255,200,150,.18)', pattern: 'redstone' },
-    bamboo:   { name: 'Tre Làng', sku: 'castle.skin.bamboo', L: [150, 180, 70], R: [150, 180, 70], mortar: 'rgba(60,80,20,.35)', pattern: 'bamboo' }
+    bamboo:   { name: 'Tre Làng', sku: 'castle.skin.bamboo', L: [150, 180, 70], R: [150, 180, 70], mortar: 'rgba(60,80,20,.35)', pattern: 'bamboo' },
+    // skin thưởng khi vượt đấu trường (không bán): mở theo màn chiến dịch đã tới
+    sandstone: { name: 'Sa Thạch', sku: null, unlockLevel: 9, L: [230, 184, 114], R: [230, 184, 114], mortar: 'rgba(120,70,40,.3)', pattern: 'sand' },
+    obsidian:  { name: 'Hắc Thạch', sku: null, unlockLevel: 20, L: [82, 75, 108], R: [82, 75, 108], mortar: 'rgba(20,16,30,.4)', pattern: 'obsidian' }
   };
   R.skinFor = function (id) { return R.SKINS[id] || R.SKINS.default; };
-  // Skin dùng được: default + skin có entitlement (sku).
-  R.ownedSkins = function (entitlements) {
-    var e = entitlements || [];
-    return Object.keys(R.SKINS).filter(function (id) { var s = R.SKINS[id]; return !s.sku || e.indexOf(s.sku) >= 0; });
+  // Skin dùng được: default + skin có entitlement (sku) + skin thưởng đã tới màn mở khoá.
+  R.ownedSkins = function (entitlements, level) {
+    var e = entitlements || [], lv = Number(level) || 0;
+    return Object.keys(R.SKINS).filter(function (id) {
+      var s = R.SKINS[id];
+      if (s.unlockLevel) return lv >= s.unlockLevel;
+      return !s.sku || e.indexOf(s.sku) >= 0;
+    });
+  };
+
+  // ---- Đấu trường (04/12/2026): mỗi 4 màn một vùng đất — chất liệu lâu đài địch, phông nền,
+  // đội hình AI. Chỉ đổi NHÌN + bộ quân AI; số gạch/hitbox giữ nguyên. Online luôn 'meadow'.
+  // Đội hình AI chỉnh bằng bot playtest (mang Khổng lồ từ màn 3): bot thắng ~100% → 88% → 66% → 42% → 18%
+  // theo đấu trường. Bộ 4 quân có Khổng lồ + Kiếm sĩ mạnh hơn bộ 5 quân rẻ (AI chọn ngẫu nhiên ⇒ spam quân yếu).
+  R.ARENAS = [
+    { id: 'meadow',  name: 'Đồng Cỏ',     from: 1,  to: 4,  theme: 'default',   ai: ['rusher', 'knight', 'archer', 'bomber'] },
+    { id: 'desert',  name: 'Sa Mạc Đỏ',   from: 5,  to: 8,  theme: 'sandstone', ai: ['knight', 'archer', 'bomber', 'giant'] },
+    { id: 'snow',    name: 'Băng Nguyên', from: 9,  to: 12, theme: 'ice',       ai: ['knight', 'archer', 'giant', 'sapper'] },
+    { id: 'bamboo',  name: 'Rừng Tre',    from: 13, to: 16, theme: 'bamboo',    ai: ['rusher', 'knight', 'giant', 'sapper'] },
+    { id: 'volcano', name: 'Núi Lửa',     from: 17, to: 20, theme: 'obsidian',  ai: ['rusher', 'knight', 'archer', 'bomber', 'giant', 'sapper'] }
+  ];
+  R.arenaFor = function (level) {
+    var lv = Math.max(1, Math.min(20, Number(level) || 1));
+    for (var i = 0; i < R.ARENAS.length; i++) if (lv <= R.ARENAS[i].to) return R.ARENAS[i];
+    return R.ARENAS[R.ARENAS.length - 1];
+  };
+  R.arenaIndex = function (level) { return R.ARENAS.indexOf(R.arenaFor(level)); };
+
+  // ---- Trang bị (04/12/2026): mang 4 trong 6 loại quân + 1 loại đạn pháo vào trận ----
+  // Quân và đạn mở khoá theo màn chiến dịch đã tới. Chỉ áp cho đấu máy (chiến dịch + Chuẩn);
+  // Online vẫn 5 quân cổ điển + đạn tròn (server sim.js không biết trang bị).
+  R.DECK_SIZE = 4;
+  R.ALL_UNITS = ['rusher', 'knight', 'archer', 'bomber', 'giant', 'sapper'];
+  R.UNIT_UNLOCK = { rusher: 1, knight: 1, archer: 1, bomber: 1, giant: 3, sapper: 5 };
+  R.DEFAULT_DECK = ['rusher', 'knight', 'archer', 'bomber'];
+  R.unlockedUnits = function (level) {
+    var lv = Number(level) || 1;
+    return R.ALL_UNITS.filter(function (u) { return lv >= R.UNIT_UNLOCK[u]; });
+  };
+  // Vá đội hình: bỏ quân lạ / chưa mở / trùng, cắt còn DECK_SIZE, thiếu thì bù quân mặc định
+  // rồi quân đã mở khác. Luôn trả đúng DECK_SIZE quân khác nhau, theo thứ tự ALL_UNITS.
+  R.fixDeck = function (deck, level) {
+    var open = R.unlockedUnits(level), out = [];
+    (Array.isArray(deck) ? deck : []).forEach(function (u) { if (open.indexOf(u) >= 0 && out.indexOf(u) < 0 && out.length < R.DECK_SIZE) out.push(u); });
+    R.DEFAULT_DECK.concat(open).forEach(function (u) { if (out.length < R.DECK_SIZE && open.indexOf(u) >= 0 && out.indexOf(u) < 0) out.push(u); });
+    return R.ALL_UNITS.filter(function (u) { return out.indexOf(u) >= 0; });
+  };
+  // Đạn pháo. dmg ≥ BRICK_HP (2) với mọi loại ⇒ viên nào chạm cũng vỡ gạch thường (README).
+  // size = cỡ viên đạn, blast = hệ số bán kính nổ, unitDmg = sát thương lính mặt đất trong vùng nổ.
+  R.AMMO = {
+    ball:    { name: 'Đạn tròn', ic: '⚫', unlock: 1, cd: 0.9,  n: 1, dmg: 3, size: 1,    blast: 1,    spread: 0,    unitDmg: 0, desc: 'Cân bằng · hồi nhanh' },
+    // cân bằng 04/12 (bot 30 trận/biến thể, màn 12 + 16): ba loại ngang nhau trong nhiễu ±4 trận ⇒ là lựa chọn, không phải nâng cấp
+    scatter: { name: 'Đạn chùm', ic: '🟠', unlock: 4, cd: 1.4,  n: 3, dmg: 2, size: 0.62, blast: 0.55, spread: 0.11, unitDmg: 1, desc: '3 viên toả rộng · hạ lính gác, sập hầm' },
+    bomb:    { name: 'Bom phá',  ic: '💥', unlock: 7, cd: 1.7,  n: 1, dmg: 3, size: 1.3,  blast: 1.45, spread: 0,    unitDmg: 5, desc: 'Nổ lan rộng · trúng cả lính · hồi lâu' }
+  };
+  R.AMMO_ORDER = ['ball', 'scatter', 'bomb'];
+  R.fixAmmo = function (id, level) { var a = R.AMMO[id]; return a && (Number(level) || 1) >= a.unlock ? id : 'ball'; };
+  // Thứ vừa mở khoá khi lên màn `to` (để chúc mừng ở màn kết).
+  R.unlocksAt = function (to) {
+    var out = [];
+    if (!(to > 1)) return out;                    // màn 1 = đồ khởi đầu, không phải "mở khoá"
+    R.ALL_UNITS.forEach(function (u) { if (R.UNIT_UNLOCK[u] === to) out.push({ kind: 'unit', id: u }); });
+    R.AMMO_ORDER.forEach(function (a) { if (R.AMMO[a].unlock === to) out.push({ kind: 'ammo', id: a }); });
+    Object.keys(R.SKINS).forEach(function (s) { if (R.SKINS[s].unlockLevel === to) out.push({ kind: 'skin', id: s }); });
+    R.ARENAS.forEach(function (a) { if (a.from === to && to > 1) out.push({ kind: 'arena', id: a.id }); });
+    return out;
+  };
+
+  // ---- Khinh khí cầu tiếp tế (04/12/2026): bay ngang trời, bên nào bắn trúng được quà ----
+  // Không xuất hiện trong hiệp phụ (giữ luật "mất gạch trước là thua" sạch).
+  R.BALLOON = { first: 11, every: 16, speed: 30, r: 13, minY: 0.2, maxY: 0.42 };
+  R.LOOT = ['big', 'energy', 'repair'];
+  R.BIG_SHOTS = 3; R.BIG_BLAST = 1.6;
+  // Đạn lớn cộng dồn với bom phải có trần: 1.45 × 1.6 = 2.32 phá ~23/28 gạch một phát (review PR #8).
+  R.BIG_BLAST_CAP = 1.75;
+  R.blastMult = function (blast, big) { return big ? Math.min(blast * R.BIG_BLAST, R.BIG_BLAST_CAP) : blast; }; R.LOOT_ENERGY = 4; R.LOOT_REPAIR = 3;
+  R.pickLoot = function (rnd) { return R.LOOT[Math.floor((rnd || Math.random)() * R.LOOT.length) % R.LOOT.length]; };
+  // Sửa lâu đài: thêm tối đa n viên vào các cột thiếu nhiều nhất (không vượt chiều cao gốc).
+  // cols = [{ have, max }]. Trả mảng chỉ số cột được thêm (theo thứ tự thêm).
+  R.repairPlan = function (cols, n) {
+    var have = cols.map(function (c) { return c.have; }), out = [];
+    for (var k = 0; k < n; k++) {
+      var best = -1, gap = 0;
+      for (var i = 0; i < cols.length; i++) { var g = cols[i].max - have[i]; if (g > gap) { gap = g; best = i; } }
+      if (best < 0) break;
+      have[best]++; out.push(best);
+    }
+    return out;
   };
   // Lâu đài thuần (không DOM) — skin chỉ gắn nhãn, KHÔNG tham gia số gạch.
   R.castleSpec = function (skinId, brickHp) {

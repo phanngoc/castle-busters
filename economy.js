@@ -35,6 +35,7 @@
     el.textContent = msg; el.classList.add('show');
     clearTimeout(toastTmr); toastTmr = setTimeout(function () { el.classList.remove('show'); }, 2600);
   }
+  function campaignLevel() { return parseInt(lsGet('cb_level', '1'), 10) || 1; }
   function cardUnit() { var u = lsGet('cb_card_unit', 'knight'); return NAMES[u] ? u : 'knight'; }
 
   var E = window.CastleEconomy = {
@@ -47,7 +48,7 @@
     },
     skin: function () {
       var id = lsGet('cb_skin', 'default');
-      return R.ownedSkins(profile && profile.entitlements).indexOf(id) >= 0 ? id : 'default';
+      return R.ownedSkins(profile && profile.entitlements, campaignLevel()).indexOf(id) >= 0 ? id : 'default';
     },
     reportMatch: function (m) {
       // Chỉ trận báo gần nhất được ghi màn kết: phản hồi muộn của trận cũ không đè lên.
@@ -93,8 +94,8 @@
         '<span>Cấp <b>' + lvl + '</b> (+' + Math.round((R.statMult(lvl) - 1) * 100) + '%) · 🃏 ' + cards + '</span>' +
         (c ? '<button class="mini" data-up="' + u + '"' + (can ? '' : ' disabled') + '>⬆ ' + c.cards + '🃏 ' + c.gold.toLocaleString('vi-VN') + '💰</button>' : '<span class="max">MAX</span>') + '</div>';
     });
-    h += '</div><div class="pf-sub">Skin lâu đài (chỉ đổi màu, số gạch giữ nguyên)</div><div class="pf-skins">';
-    var owned = R.ownedSkins(p.entitlements), cur = E.skin();
+    h += '</div><div class="pf-sub">Giao diện lâu đài (chỉ đổi vẻ ngoài, số gạch giữ nguyên) — xem trước ở ⚔️ Trang bị</div><div class="pf-skins">';
+    var owned = R.ownedSkins(p.entitlements, campaignLevel()), cur = E.skin();
     Object.keys(R.SKINS).forEach(function (id) {
       var s = R.SKINS[id], has = owned.indexOf(id) >= 0;
       h += '<button class="skin' + (cur === id ? ' on' : '') + '" data-skin="' + id + '"' + (has ? '' : ' disabled') + ' style="--c:rgb(' + s.L.join(',') + ')">' + esc(s.name) + (has ? '' : ' 🔒') + '</button>';
