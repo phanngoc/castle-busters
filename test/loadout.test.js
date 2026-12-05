@@ -85,3 +85,15 @@ test('đạn lớn × bom có trần nổ; đạn thường không đổi', () =
   assert.ok(R.blastMult(R.AMMO.bomb.blast, true) > R.blastMult(1, true), 'bom lớn vẫn to nhất');
   assert.ok(R.blastMult(R.AMMO.scatter.blast, true) < R.blastMult(1, true));
 });
+
+test('nhãn MỚI: chỉ đồ đã mở ngoài đồ khởi đầu, đã xem thì thôi', () => {
+  assert.deepStrictEqual(R.unlockIds(1, []), []);                                   // người mới: không gì "mới"
+  assert.deepStrictEqual(R.unlockIds(3, []), ['u:giant']);
+  const lv20 = R.unlockIds(20, []);
+  for (const id of ['u:giant', 'u:sapper', 'a:scatter', 'a:bomb']) assert.ok(lv20.includes(id), id);
+  assert.ok(!lv20.some((id) => id === 'u:rusher' || id === 'a:ball' || id === 's:default'), lv20.join());
+  assert.ok(lv20.filter((id) => id.startsWith('s:')).length >= 2, 'skin mở theo màn: ' + lv20.join());
+  assert.deepStrictEqual(R.unseenIds(5, [], ['u:giant']), R.unlockIds(5, []).filter((id) => id !== 'u:giant'));
+  assert.deepStrictEqual(R.unseenIds(20, [], lv20), []);
+  assert.deepStrictEqual(R.unseenIds(3, [], 'hỏng'), ['u:giant']);                  // dữ liệu lưu hỏng không làm vỡ
+});

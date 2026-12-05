@@ -165,6 +165,12 @@
   .loadout-pill span{font-weight:700;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .loadout-pill em{font-style:normal;color:var(--gold);font-size:18px;line-height:1}
   .loadout-pill:active{transform:scale(.97)}
+  .loadout-pill{position:relative}
+  .lo-newdot{position:absolute;top:-10px;right:-6px;background:#ff3b5c;color:#fff;font-size:10.5px;font-weight:900;letter-spacing:.4px;
+    padding:2px 7px;border-radius:999px;box-shadow:0 0 0 2px #1d1626;animation:tick 1.2s ease-in-out infinite}
+  .lo-newdot[hidden]{display:none}
+  #loadoutBody .lo-new{position:absolute;top:-8px;left:8px;z-index:1;display:block;background:#ff3b5c;color:#fff;font-style:normal;font-size:10px;
+    font-weight:900;letter-spacing:.4px;padding:1px 6px;border-radius:999px;box-shadow:0 0 0 2px #1d1626}
   details.how{cursor:pointer} details.how summary{font-weight:900;list-style:none;text-align:center;color:var(--gold)}
   details.how summary::-webkit-details-marker{display:none}
   details.how[open] summary{margin-bottom:6px}
@@ -251,7 +257,7 @@
     <div id="startLevel" class="statline"></div>
     <div id="walletLine"></div>
     <button class="btn" id="playBtn">ĐẤU MÁY ▶</button>
-    <button class="loadout-pill" data-loadout="open" aria-label="Mở Trang bị">⚔️ Trang bị <span id="loadoutLine"></span> <em>›</em></button>
+    <button class="loadout-pill" data-loadout="open" aria-label="Mở Trang bị">⚔️ Trang bị <span id="loadoutLine"></span> <em>›</em><b class="lo-newdot" id="loNew" hidden>MỚI</b></button>
     <div class="online-box">
       <input id="nameIn" maxlength="16" placeholder="Tên của bạn" autocomplete="nickname" aria-label="Tên hiển thị khi đấu online">
       <button class="btn pvp" id="onlineBtn">⚔️ ĐẤU ONLINE 1v1</button>
@@ -336,12 +342,12 @@
   <script>window.ARCADE_GAME_ID = "castle";</script>
   <script src="vendor/arcade.js?v=2"></script>
   <script src="arcade-bridge.js?v=3"></script>
-  <script src="rules.js?v=4"></script>
+  <script src="rules.js?v=5"></script>
   <script src="sim.js?v=1"></script>
   <script src="sprites.js?v=3"></script>
   <script src="castle-art.js?v=1"></script>
   <script src="economy.js?v=4"></script>
   <script src="game.js?v=9"></script>
-  <script src="loadout.js?v=1"></script>
+  <script src="loadout.js?v=2"></script>
 </body>
 </html>

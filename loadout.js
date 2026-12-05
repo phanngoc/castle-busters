@@ -23,6 +23,9 @@
   function unitLevel(u) { var E = window.CastleEconomy, l = E ? E.unitLevels()[u] : 1; return u === 'sapper' ? 1 : R.unitLevel(l); }
 
   var sel = null;   // đội hình đang chỉnh (có thể < 4 khi đang đổi quân)
+  var fresh = [];   // id đồ mới mở chưa xem ('u:giant'…) — gắn nhãn MỚI trong lần mở sheet này
+  function seen() { var s = null; try { s = JSON.parse(lsGet('cb_seen', '[]')); } catch (e) {} return Array.isArray(s) ? s : []; }
+  function newTag(id) { return fresh.indexOf(id) >= 0 ? '<i class="lo-new">MỚI</i>' : ''; }
 
   // ---------- vẽ ----------
   function drawAmmoIcon(cv, id) {
@@ -86,7 +89,7 @@
         '<span class="lo-role">' + ROLE[u] + '</span>' +
         '<span class="lo-stat">❤️ ' + hp + ' · ⚔️ ' + dmg + '</span>' +
         (locked ? '<span class="lo-lock">🔒 Màn ' + R.UNIT_UNLOCK[u] + '</span>' : '') +
-        (on ? '<span class="lo-tick">✓</span>' : '') + '</button>';
+        (on ? '<span class="lo-tick">✓</span>' : '') + newTag('u:' + u) + '</button>';
     });
     h += '</div></div><div class="lo-sec"><div class="lo-h"><b>💥 Đạn pháo</b></div><div class="lo-ammo">';
     R.AMMO_ORDER.forEach(function (id) {
@@ -94,7 +97,7 @@
       h += '<button class="lo-am' + (on ? ' on' : '') + (locked ? ' locked' : '') + '" data-ammo="' + id + '">' +
         '<canvas width="120" height="120"></canvas><span><b>' + a.name + '</b><small>' + a.desc + '</small>' +
         '<small class="lo-cd">Hồi ' + a.cd + 's · ' + a.n + ' viên</small></span>' +
-        (locked ? '<span class="lo-lock">🔒 Màn ' + a.unlock + '</span>' : '') + (on ? '<span class="lo-tick">✓</span>' : '') + '</button>';
+        (locked ? '<span class="lo-lock">🔒 Màn ' + a.unlock + '</span>' : '') + (on ? '<span class="lo-tick">✓</span>' : '') + newTag('a:' + id) + '</button>';
     });
     var owned = R.ownedSkins(entitlements(), lv), skin = lsGet('cb_skin', 'default');
     if (owned.indexOf(skin) < 0) skin = 'default';
@@ -105,7 +108,7 @@
       var how = has ? '' : sk.unlockLevel ? '🔒 Tới Màn ' + sk.unlockLevel : '🛒 Cửa hàng';
       h += '<button class="lo-skin' + (skin === id ? ' on' : '') + (has ? '' : ' locked') + '" data-skinpick="' + id + '">' +
         '<canvas width="' + 104 * DPR + '" height="' + 92 * DPR + '"></canvas><span>' + sk.name + '</span>' +
-        (how ? '<small>' + how + '</small>' : '') + (skin === id ? '<span class="lo-tick">✓</span>' : '') + '</button>';
+        (how ? '<small>' + how + '</small>' : '') + (skin === id ? '<span class="lo-tick">✓</span>' : '') + newTag('s:' + id) + '</button>';
     });
     h += '</div></div>';
     $('loadoutBody').innerHTML = h;
@@ -115,6 +118,9 @@
   function count() { var el = $('loCount'); if (el) { el.textContent = sel.length + '/' + R.DECK_SIZE; el.classList.toggle('short', sel.length < R.DECK_SIZE); } }
   function openSheet() {
     sel = savedDeck();
+    // nhãn MỚI hiện trong lần mở này, rồi coi như đã xem (huy hiệu trên nút Trang bị tắt)
+    var sn = seen(); fresh = R.unseenIds(level(), entitlements(), sn);
+    if (fresh.length) lsSet('cb_seen', JSON.stringify(sn.concat(fresh)));
     render();
     $('loadoutOv').classList.add('show');
     document.body.classList.add('sheet-open');
@@ -215,6 +221,8 @@
     el.innerHTML = '<b>' + d.map(function (u) { return ic[u]; }).join(' ') + '</b> · ' + a.ic + ' ' + a.name;
     var al = $('arenaLine');
     if (al) al.innerHTML = 'ĐẤU TRƯỜNG <b>' + (R.ARENAS.indexOf(ar) + 1) + '</b> · ' + ar.name.toUpperCase();
+    var nb = $('loNew');
+    if (nb) { var n = R.unseenIds(lv, entitlements(), seen()).length; nb.hidden = !n; nb.title = n ? n + ' món mới mở trong Trang bị' : ''; }
     if ($('startOv').classList.contains('show')) loop();
   }
   window.CastleLoadout = { open: openSheet, refresh: refreshStartLoadout, _render: function () { sel = savedDeck(); render(); } };
