@@ -412,7 +412,7 @@
       var f = A.n > 1 ? (k - (A.n - 1) / 2) * 2 / (A.n - 1) * A.spread : 0;
       S.balls.push({ side: side, kind: 'cannon', ammo: A === RULES.AMMO.bomb ? 'bomb' : A.n > 1 ? 'scatter' : 'ball', shot: shot,
         x: src.x, y: src.y, vx: vx * (1 + f), vy: vy * (1 + f * 0.35), r: r0 * A.size * (big ? 1.3 : 1), dmg: A.dmg,
-        hr: (r0 + brickW * 0.6) * A.blast * (big ? RULES.BIG_BLAST : 1), unitDmg: A.unitDmg + (big ? 3 : 0), big: big, life: 4 });
+        hr: (r0 + brickW * 0.6) * RULES.blastMult(A.blast, big), unitDmg: A.unitDmg + (big ? 3 : 0), big: big, life: 4 });
     }
     if (big) { if (side === 'L') S.bigL--; else S.bigR--; }
     puff(src.x, src.y, big ? '#ffb347' : '#ffe6a3', big ? 14 : 8, 120);
@@ -510,9 +510,13 @@
     ctx.restore();
   }
 
-  function scoreHit(x, y, destroyed, combos) {
+  // shot: mã phát bắn — 3 viên đạn chùm của cùng một phát chỉ tăng combo 1 bậc.
+  function scoreHit(x, y, destroyed, combos, shot) {
     if (!destroyed) return;
-    if (combos) { S.combo++; S.comboTmr = COMBO_WINDOW; }
+    if (combos) {
+      if (shot == null || S.comboShot !== shot) { S.combo++; S.comboShot = shot; }
+      S.comboTmr = COMBO_WINDOW;
+    }
     var mult = combos ? clamp(S.combo, 1, 9) : 1;
     var pts = destroyed * 10 * mult;
     S.score += pts;
@@ -667,7 +671,7 @@
           puff(ball.x, ball.y, '#ffd98a', big ? 16 : 10, 220); S.shake = Math.max(S.shake, ball.big ? 13 : big ? 9 : 5); sfx('boom');
           if (ball.hr && ball.hr > 26) shockwave(ball.x, ball.y, boomR);
           blastUnits(ball, tside);
-          if (ball.side === 'L') scoreHit(ball.x, ball.y, res.destroyed, ball.kind === 'cannon');
+          if (ball.side === 'L') scoreHit(ball.x, ball.y, res.destroyed, ball.kind === 'cannon', ball.shot);
           else floatText(ball.x, ball.y - 10, big ? 'BÙM!' : '💥', '#ffd34d');
           gone = true;
         } else if (ball.y >= groundY - 2) {
@@ -676,7 +680,14 @@
           if (ball.hr && ball.hr > 26) shockwave(ball.x, groundY - 4, ball.hr);
           var hitU = blastUnits(ball, tside);
           if (caved || hitU) sfx('boom');
-          else if (ball.side === 'L' && ball.kind === 'cannon' && !ball.gHit && ball.ammo !== 'scatter') resetCombo();
+          else if (ball.side === 'L' && ball.kind === 'cannon' && !ball.gHit) {
+            // đạn chùm: chỉ mất combo khi cả 3 viên của phát đó đều trượt xuống đất
+            if (ball.ammo !== 'scatter') resetCombo();
+            else {
+              if (S.missShot !== ball.shot) { S.missShot = ball.shot; S.missN = 0; }
+              if (++S.missN >= RULES.AMMO.scatter.n) resetCombo();
+            }
+          }
           gone = true;
         }
         else if (ball.x < -30 || ball.x > W + 30 || ball.life <= 0) gone = true;
@@ -783,7 +794,7 @@
     } else if (S.time <= 0) {
       var tr = RULES.resolveTimeUp(bricks(S.left), bricks(S.right));
       if (tr === 'overtime') {
-        S.overtime = true; S.overtimeUsed = true; S.time = RULES.OT_SECS;
+        S.overtime = true; S.overtimeUsed = true; S.time = RULES.OT_SECS; S.bigL = S.bigR = 0;
         S.otStart = { L: bricks(S.left), R: bricks(S.right) };
         flashHint('⏱️ HIỆP PHỤ x3 ⚡ — mất gạch trước là thua!');
       } else endGame(tr, false);
@@ -1440,7 +1451,8 @@
     if (mode) MODE = mode;
     var skill = RULES.skill(LEVEL);
     SKIN = RULES.skinFor(SKIN_ID());
-    // Đấu trường theo màn; Đấu Chuẩn bốc ngẫu nhiên một đấu trường (chỉ đổi cảnh + bộ quân AI)
+    // Đấu trường theo màn; Đấu Chuẩn bốc ngẫu nhiên một đấu trường chỉ để đổi cảnh — AI vẫn đủ 6 quân như trước
+    // (aiDeck null ⇒ CARD_ORDER) để điểm bảng Chuẩn so được với nhau.
     var arena = MODE === 'standard' ? RULES.ARENAS[Math.floor(Math.random() * RULES.ARENAS.length)] : RULES.arenaFor(LEVEL);
     S = {
       running: true, over: false, time: ROUND, energy: RULES.START_ENERGY, overtime: false, overtimeUsed: false, finalRush: false, otStart: null, result: null, cannonCd: 0, shake: 0,
@@ -1454,7 +1466,7 @@
       score: 0, combo: 0, comboTmr: 0, aim: null, aimAngle: null,
       hpL: 1, hpR: 1, cardEls: null,
       // đấu trường + trang bị + khinh khí cầu
-      arena: arena.id, arenaName: arena.name, themeL: SKIN_ID(), themeR: arena.theme, aiDeck: arena.ai.slice(),
+      arena: arena.id, arenaName: arena.name, themeL: SKIN_ID(), themeR: arena.theme, aiDeck: MODE === 'standard' ? null : arena.ai.slice(),
       deck: savedDeck(), ammo: savedAmmo(), ammoE: 'ball', bigL: 0, bigR: 0, shotN: 0,
       balloon: null, balloonT: RULES.BALLOON.first, balloonN: 0, balloonTip: false, rings: [], recoilL: 0, recoilR: 0
     };

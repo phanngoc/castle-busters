@@ -76,3 +76,12 @@ test('AI không ra quân khắc chế nằm ngoài đội hình của nó', () =
     assert.ok(p.wait || ['archer', 'bomber', 'giant', 'sapper'].includes(p.pick), JSON.stringify(p));
   }
 });
+
+test('đạn lớn × bom có trần nổ; đạn thường không đổi', () => {
+  assert.strictEqual(R.blastMult(1, false), 1);
+  assert.strictEqual(R.blastMult(R.AMMO.bomb.blast, false), R.AMMO.bomb.blast);
+  assert.strictEqual(R.blastMult(1, true), R.BIG_BLAST);
+  assert.ok(R.blastMult(R.AMMO.bomb.blast, true) <= R.BIG_BLAST_CAP);
+  assert.ok(R.blastMult(R.AMMO.bomb.blast, true) > R.blastMult(1, true), 'bom lớn vẫn to nhất');
+  assert.ok(R.blastMult(R.AMMO.scatter.blast, true) < R.blastMult(1, true));
+});

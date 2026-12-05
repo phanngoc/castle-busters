@@ -193,7 +193,10 @@
   // Không xuất hiện trong hiệp phụ (giữ luật "mất gạch trước là thua" sạch).
   R.BALLOON = { first: 11, every: 16, speed: 30, r: 13, minY: 0.2, maxY: 0.42 };
   R.LOOT = ['big', 'energy', 'repair'];
-  R.BIG_SHOTS = 3; R.BIG_BLAST = 1.6; R.LOOT_ENERGY = 4; R.LOOT_REPAIR = 3;
+  R.BIG_SHOTS = 3; R.BIG_BLAST = 1.6;
+  // Đạn lớn cộng dồn với bom phải có trần: 1.45 × 1.6 = 2.32 phá ~23/28 gạch một phát (review PR #8).
+  R.BIG_BLAST_CAP = 1.75;
+  R.blastMult = function (blast, big) { return big ? Math.min(blast * R.BIG_BLAST, R.BIG_BLAST_CAP) : blast; }; R.LOOT_ENERGY = 4; R.LOOT_REPAIR = 3;
   R.pickLoot = function (rnd) { return R.LOOT[Math.floor((rnd || Math.random)() * R.LOOT.length) % R.LOOT.length]; };
   // Sửa lâu đài: thêm tối đa n viên vào các cột thiếu nhiều nhất (không vượt chiều cao gốc).
   // cols = [{ have, max }]. Trả mảng chỉ số cột được thêm (theo thứ tự thêm).
