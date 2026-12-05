@@ -99,11 +99,13 @@ const SIM = `(function sim(level, games) {
   var cb = window.__cb, out = { win: 0, lose: 0, draw: 0, overtime: 0, scores: [] };
   for (var g = 0; g < games; g++) {
     cb.setLevel(level); cb.newGame();
+    // người chơi trung bình mang Khổng lồ ngay khi mở khoá (màn 3) — như người thật
+    if (level >= 3 && cb.setLoadout) cb.setLoadout(['knight', 'archer', 'bomber', 'giant'], 'ball');
     var S = cb.S, geo = cb.geo(), dt = 1 / 30, t = 0, nextDeploy = 1.5, guard = 0;
     while (!S.over && guard++ < 30 * 200) {
       t += dt;
       if (t >= nextDeploy) {
-        var opts = cb.CARD_ORDER.filter(function (k) { return cb.UNIT_TYPES[k].cost <= S.energy; });
+        var opts = (S.deck || cb.CARD_ORDER).filter(function (k) { return cb.UNIT_TYPES[k].cost <= S.energy; });   // đội hình đang trang bị
         if (opts.length) cb.deploy(opts[Math.floor(Math.random() * opts.length)]);
         nextDeploy = t + 2.6 + Math.random() * 1.2;
       }
@@ -238,7 +240,7 @@ const MOCK = `(function () {
     const camp = await cdp.evaluate(`(() => { __cb.setLevel(20); __cb.newGame('campaign'); return { L: __cb.S.lv.L, R: __cb.S.lv.R }; })()`);
     gate('chiến dịch dùng cấp sở hữu + AI màn 20 = cấp 8', camp.L.rusher === 9 && camp.L.knight === 1 && camp.R.giant === 8, JSON.stringify(camp));
     const std = await cdp.evaluate(`(() => { document.getElementById('endOv').classList.remove('show'); __cb.newGame('standard');
-      __cb.S.energy = 10; __cb.deploy('giant'); var u = __cb.S.units.find(x => x.side === 'L');
+      __cb.setLoadout(['giant', 'knight', 'archer', 'bomber']); __cb.S.energy = 10; __cb.deploy('giant'); var u = __cb.S.units.find(x => x.side === 'L');
       var lvs = Object.values(__cb.S.lv.L).concat(Object.values(__cb.S.lv.R));
       return { all5: lvs.every(v => v === 5), hp: u.hpMax, dmg: u.t.dmg, cost: u.t.cost }; })()`);
     gate('Đấu Chuẩn ép mọi quân 2 bên cấp 5 (Khổng lồ 42×1.16 máu, chi phí giữ 5)',

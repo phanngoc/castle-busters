@@ -1,0 +1,9 @@
+{
+  "style": "flat-vector",
+  "logical": [390, 844],
+  "palette": "own: team blue #2f86e8 / red #e2473c, trim #ffd24a, per-material ramps in castle-art.js MAT (shadows hue-shifted, never mixed with black)",
+  "light": "top-left",
+  "outline": "#1d1626, 1.3-1.5px (same ink as sprites.js)",
+  "player": "unit ~30px tall at brickW 21",
+  "mood": "toy-box medieval siege: sturdy, readable castles that crumble satisfyingly"
+}

@@ -154,6 +154,53 @@
     #startOv .btn.small,#startOv .btn.std{padding:9px 16px;font-size:14px}
   }
   @media (max-height:640px){ #startOv .how{display:none} }
+  /* ---- màn bắt đầu: diorama + trang bị ---- */
+  .dio-wrap{position:relative;width:min(360px,100%);flex:0 0 auto}
+  #diorama{display:block;width:100%;height:150px;border-radius:18px;border:2px solid #ffffff26;box-shadow:0 10px 26px #0008, inset 0 0 0 1px #0004;background:#7ec0ee}
+  .dio-tag{position:absolute;left:50%;top:8px;transform:translateX(-50%);white-space:nowrap;background:#1d1626d9;border:1.5px solid var(--gold);
+    color:#fff;font-size:11px;font-weight:900;letter-spacing:.6px;padding:3px 12px;border-radius:999px}
+  .dio-tag b{color:var(--gold)}
+  .loadout-pill{pointer-events:auto;display:flex;align-items:center;gap:8px;max-width:340px;border:2px solid #ffd24a88;border-radius:14px;
+    background:#13283ecc;color:#fff;font-size:14px;font-weight:900;padding:9px 14px;cursor:pointer}
+  .loadout-pill span{font-weight:700;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .loadout-pill em{font-style:normal;color:var(--gold);font-size:18px;line-height:1}
+  .loadout-pill:active{transform:scale(.97)}
+  details.how{cursor:pointer} details.how summary{font-weight:900;list-style:none;text-align:center;color:var(--gold)}
+  details.how summary::-webkit-details-marker{display:none}
+  details.how[open] summary{margin-bottom:6px}
+  .unlock{display:none;max-width:340px;background:linear-gradient(180deg,#2a3f1a,#1b2a12);border:2px solid #7fe08a;border-radius:14px;padding:10px 14px;font-weight:800;font-size:14px;line-height:1.45;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+  .unlock.show{display:block} .unlock b{color:#b8ff9a}
+  @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+  .lo-sec{margin:4px 0 14px} .lo-h{display:flex;align-items:center;justify-content:space-between;font-size:16px;margin-bottom:2px}
+  .lo-count{font-weight:900;color:var(--gold);background:#ffd24a22;border-radius:999px;padding:2px 10px;font-size:14px} .lo-count.short{color:#ff9a8a;background:#ff5a5a22}
+  .lo-hint{font-size:13px;opacity:.72;margin-bottom:8px}
+  .lo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .lo-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;border:2px solid #ffffff22;border-radius:14px;background:#12283d;color:#fff;
+    padding:8px 4px 7px;cursor:pointer;font:inherit;min-height:44px;transition:transform .12s}
+  .lo-card:active{transform:scale(.96)}
+  .lo-card canvas{width:64px;height:50px;pointer-events:none}
+  .lo-card.on{border-color:var(--gold);background:linear-gradient(180deg,#2b3a1c,#17283a);box-shadow:0 0 0 2px #ffd24a55}
+  .lo-card.locked{opacity:.55;filter:grayscale(.7)}
+  .lo-name{font-weight:900;font-size:13.5px} .lo-meta{display:flex;gap:6px;font-size:12px;font-weight:800}
+  .lo-meta i{font-style:normal;color:var(--gold)} .lo-meta i+i{color:#8cc8ff}
+  .lo-role{font-size:11px;opacity:.78;text-align:center;line-height:1.25;min-height:28px} .lo-stat{font-size:11px;opacity:.9}
+  .lo-lock{position:absolute;inset:auto 6px 6px 6px;background:#000b;border-radius:8px;font-size:12px;font-weight:900;padding:3px 0}
+  .lo-tick{position:absolute;top:5px;right:6px;width:20px;height:20px;border-radius:50%;background:var(--gold);color:#3a2600;font-weight:900;font-size:13px;display:grid;place-items:center}
+  .lo-ammo{display:flex;flex-direction:column;gap:8px}
+  .lo-am{position:relative;display:flex;align-items:center;gap:10px;border:2px solid #ffffff22;border-radius:14px;background:#12283d;color:#fff;padding:8px 12px;cursor:pointer;font:inherit;text-align:left;min-height:56px}
+  .lo-am canvas{width:44px;height:44px;flex:0 0 auto} .lo-am span{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .lo-am b{font-size:15px} .lo-am small{font-size:12.5px;opacity:.8} .lo-am .lo-cd{color:#8cc8ff;opacity:1}
+  .lo-am.on{border-color:var(--gold);box-shadow:0 0 0 2px #ffd24a55} .lo-am.locked{opacity:.55;filter:grayscale(.7)}
+  .lo-am .lo-lock{inset:auto 10px auto auto;padding:3px 8px}
+  .lo-skins{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .lo-skin{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;border:2px solid #ffffff22;border-radius:14px;
+    background:linear-gradient(180deg,#9bd3f5,#d9f0ff);color:#1d1626;padding:4px 2px 6px;cursor:pointer;font:inherit;font-weight:900;font-size:12.5px}
+  .lo-skin canvas{width:100%;max-width:104px;height:auto;aspect-ratio:104/92}
+  .lo-skin span{background:#fffd;border-radius:8px;padding:1px 6px} .lo-skin small{font-size:11px;font-weight:800;background:#1d1626cc;color:#fff;border-radius:8px;padding:1px 6px}
+  .lo-skin.on{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)} .lo-skin.locked canvas{filter:grayscale(.85) brightness(.85)}
+  #loadoutOv{z-index:30}
+  @media (max-height:760px){ #diorama{height:120px} }
+  @media (max-height:640px){ .dio-wrap{display:none} }
   #nameIn{pointer-events:auto;-webkit-user-select:text;user-select:text;width:220px;border:2px solid #ffffff33;border-radius:12px;background:#0b1622;color:#fff;
     font-size:16px;font-weight:800;padding:9px 12px;text-align:center;outline:none}
   #nameIn:focus{border-color:var(--gold)}
@@ -197,17 +244,14 @@
   <!-- start -->
   <div class="overlay show" id="startOv">
     <div class="logo">CASTLE <b>BUSTERS</b><br><span style="font-size:16px;font-weight:800;opacity:.8">Đập Lâu Đài</span></div>
-    <div class="how">
-      🎯 <b>Mục tiêu:</b> phá lâu đài địch (bên phải) về 0% — hoặc còn nhiều máu hơn khi hết giờ.<br>
-      💥 <b>Đại bác:</b> <b>kéo</b> ở phía địch để ngắm (hiện đường bay) rồi thả để bắn phá gạch. Có hồi chiêu — combo phá liên tục để ăn điểm cao.<br>
-      🪖 <b>Nạp lính:</b> chạm thẻ ở dưới (tốn ⚡ tự hồi): 🐎 nhanh · 🛡️ cân bằng · 🏹 bắn xa · 💣 pháo phá gạch · 🪓 trâu bò.<br>
-      🗼 <b>Mới:</b> tiền đồn, lính gác bắn nhau · ⛏️ đặc công đào hầm — <b>bắn xuống đất</b> để sập hầm.<br>
-      🏆 Thắng để lên <b>Màn</b> mới — địch mạnh dần.<br>
-      ⚔️ <b>Online 1v1:</b> ghép người thật (quân cấp chuẩn) hoặc gửi link mời bạn bè.
+    <div class="dio-wrap">
+      <canvas id="diorama" aria-label="Lâu đài của bạn đối mặt lâu đài địch"></canvas>
+      <div class="dio-tag" id="arenaLine"></div>
     </div>
     <div id="startLevel" class="statline"></div>
     <div id="walletLine"></div>
     <button class="btn" id="playBtn">ĐẤU MÁY ▶</button>
+    <button class="loadout-pill" data-loadout="open" aria-label="Mở Trang bị">⚔️ Trang bị <span id="loadoutLine"></span> <em>›</em></button>
     <div class="online-box">
       <input id="nameIn" maxlength="16" placeholder="Tên của bạn" autocomplete="nickname" aria-label="Tên hiển thị khi đấu online">
       <button class="btn pvp" id="onlineBtn">⚔️ ĐẤU ONLINE 1v1</button>
@@ -217,6 +261,16 @@
       <button class="btn sec small" data-open="profileOv">🏰 Lâu đài</button>
       <button class="btn sec small" data-open="shopOv">🛒 Cửa hàng</button>
     </div>
+    <details class="how">
+      <summary>❓ Cách chơi</summary>
+      🎯 <b>Mục tiêu:</b> phá lâu đài địch (bên phải) về 0% — hoặc còn nhiều máu hơn khi hết giờ.<br>
+      💥 <b>Đại bác:</b> <b>kéo</b> ở phía địch để ngắm (hiện đường bay) rồi thả để bắn. Combo phá liên tục để ăn điểm cao.<br>
+      🪖 <b>Nạp lính:</b> chạm thẻ ở dưới (tốn ⚡ tự hồi). Mang <b>4 loại quân</b> + <b>1 loại đạn</b> — chọn ở ⚔️ Trang bị.<br>
+      🎈 <b>Khinh khí cầu tiếp tế:</b> bắn trúng để nhận 💣 đạn lớn, ⚡ năng lượng hoặc 🧱 sửa gạch — địch cũng tranh!<br>
+      🗼 Tiền đồn + lính gác bắn nhau · ⛏️ đặc công đào hầm — <b>bắn xuống đất</b> để sập hầm.<br>
+      🏆 Thắng để lên <b>Màn</b> mới — mỗi 4 màn một <b>đấu trường</b> mới, mở khoá quân, đạn và giao diện lâu đài.<br>
+      ⚔️ <b>Online 1v1:</b> ghép người thật (quân cấp chuẩn, đội hình cổ điển) hoặc gửi link mời bạn bè.
+    </details>
   </div>
 
   <!-- end -->
@@ -226,6 +280,7 @@
     <div class="statline" id="endScore"></div>
     <div class="statline" id="endLevel" style="color:var(--gold);font-weight:800"></div>
     <div class="statline" id="endReward"></div>
+    <div class="unlock" id="endUnlock"></div>
     <div class="row">
       <button class="btn" id="againBtn">MÀN TIẾP ▶</button>
       <button class="btn sec small" id="newMatchBtn" style="display:none">🔎 Trận mới</button>
@@ -269,15 +324,24 @@
       <div class="sheet-body" id="payBody"></div>
     </div>
   </div>
+  <div class="overlay sheet" id="loadoutOv" role="dialog" aria-modal="true" aria-labelledby="loadoutTitle">
+    <div class="sheet-box">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 id="loadoutTitle">⚔️ Trang bị</h2><button class="sheet-x" data-loadout="close" aria-label="Đóng">✕</button></div>
+      <div class="sheet-body" id="loadoutBody"></div>
+    </div>
+  </div>
   <div id="toast"></div>
 
   <script>window.ARCADE_GAME_ID = "castle";</script>
   <script src="vendor/arcade.js?v=2"></script>
   <script src="arcade-bridge.js?v=3"></script>
-  <script src="rules.js?v=3"></script>
+  <script src="rules.js?v=4"></script>
   <script src="sim.js?v=1"></script>
-  <script src="sprites.js?v=2"></script>
-  <script src="economy.js?v=3"></script>
-  <script src="game.js?v=8"></script>
+  <script src="sprites.js?v=3"></script>
+  <script src="castle-art.js?v=1"></script>
+  <script src="economy.js?v=4"></script>
+  <script src="game.js?v=9"></script>
+  <script src="loadout.js?v=1"></script>
 </body>
 </html>

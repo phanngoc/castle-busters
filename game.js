@@ -28,8 +28,11 @@
     sapper: { name: 'Đặc công', ic: '⛏️', cost: RULES.SAPPER.cost, hp: RULES.SAPPER.hp, dmg: RULES.SAPPER.blastDmg, atkCd: 0, speed: RULES.SAPPER.speed, range: 0, kind: 'sapper', r: 12, col: '#d9b25f' }
   };
   var CARD_ORDER = ['rusher', 'knight', 'archer', 'bomber', 'giant', 'sapper'];
+  window.CastleUnitTypes = UNIT_TYPES;                      // loadout.js đọc chỉ số để hiện thẻ
   var CARD_ORDER_ONLINE = CARD_ORDER.slice(0, 5);          // server sim.js chưa có hầm/đặc công
-  function cardOrder() { return S && S.online ? CARD_ORDER_ONLINE : CARD_ORDER; }
+  // Đấu máy: chỉ 4 quân trong đội hình đã trang bị (rules.js DECK_SIZE). Online: 5 quân cổ điển.
+  function cardOrder() { return S && S.online ? CARD_ORDER_ONLINE : (S && S.deck) || CARD_ORDER; }
+  var ART = window.CastleArt || null;                       // castle-art.js — chỉ vẽ
   var G = RULES.GUARD, GUARD_S = 0.8;                       // lính gác: luật + tỉ lệ sprite
 
   // ---- progression (persisted) ----
@@ -76,6 +79,7 @@
     else if (kind === 'boom') { noise(0.28, 0.28); tone(90, 0.22, 'square', 0.14, 45); }
     else if (kind === 'deploy') { tone(520, 0.1, 'square', 0.1, 720); }
     else if (kind === 'hit') { tone(300, 0.06, 'square', 0.06); }
+    else if (kind === 'pop') { tone(900, 0.08, 'square', 0.12, 1500); setTimeout(function () { tone(1300, 0.14, 'triangle', 0.12, 1900); }, 70); }
     else if (kind === 'win') { [523, 659, 784, 1047].forEach(function (f, i) { setTimeout(function () { tone(f, 0.18, 'triangle', 0.16); }, i * 110); }); }
     else if (kind === 'lose') { [400, 320, 240, 160].forEach(function (f, i) { setTimeout(function () { tone(f, 0.2, 'sawtooth', 0.14); }, i * 130); }); }
   }
@@ -185,7 +189,7 @@
         var dx = bx - hx, dy = by - hy;
         if (dx * dx + dy * dy <= radius * radius) {
           b.hp -= dmg; b.flash = 0.12; touched++;
-          if (b.hp <= 0) { col.bricks.splice(j, 1); destroyed++; debris(bx, by, castle.side === 'L' ? '#8fb7ff' : '#ffb08f', 8); }
+          if (b.hp <= 0) { col.bricks.splice(j, 1); destroyed++; debris(bx, by, brickCol(castle), 8); }
         }
       }
     }
@@ -196,7 +200,7 @@
     if (!col || !col.bricks.length) return;
     var b = col.bricks[0];
     b.hp -= dmg; b.flash = 0.12;
-    if (b.hp <= 0) { col.bricks.splice(0, 1); debris(col.x + brickW / 2, groundY - brickH / 2, castle.side === 'L' ? '#8fb7ff' : '#ffb08f', 6); }
+    if (b.hp <= 0) { col.bricks.splice(0, 1); debris(col.x + brickW / 2, groundY - brickH / 2, brickCol(castle), 6); }
   }
   // Cột còn gạch gần địch nhất. Cả hai lâu đài xếp cột từ NGOÀI vào TRONG (chỉ số
   // n-1 sát giữa sân). Bản cũ lấy cột 0 cho lâu đài phải = cột NGOÀI CÙNG, nên lính
@@ -221,10 +225,31 @@
     return r;
   }
 
-  // ---------- particles ----------
-  function debris(x, y, col, count) {
-    for (var i = 0; i < count; i++) S.parts.push({ x: x, y: y, vx: rand(-140, 140), vy: rand(-260, -40), life: rand(0.4, 0.9), col: col, s: rand(3, 7), g: 1 });
+  // Có viên gạch nào (lâu đài hoặc tiền đồn bên `sd`) nằm trong bán kính r quanh (x, y)?
+  function touchForts(sd, x, y, r) {
+    var list = [castleOf(sd), outpostOf(sd)];
+    for (var f = 0; f < list.length; f++) {
+      var c = list[f]; if (!c) continue;
+      for (var i = 0; i < c.cols.length; i++) {
+        var col = c.cols[i], bx = col.x + brickW / 2 - x;
+        if (bx * bx > r * r) continue;
+        for (var j = 0; j < col.bricks.length; j++) { var by = col.bricks[j].y + brickH / 2 - y; if (bx * bx + by * by <= r * r) return true; }
+      }
+    }
+    return false;
   }
+
+  // ---------- particles ----------
+  // Mảnh gạch: col là một màu hoặc mảng màu chất liệu; mảnh to xoay tròn có viền mực.
+  function debris(x, y, col, count) {
+    for (var i = 0; i < count; i++) {
+      var c = Array.isArray(col) ? col[i % col.length] : col, big = i % 3 === 0;
+      S.parts.push({ x: x + rand(-4, 4), y: y + rand(-3, 3), vx: rand(-150, 150), vy: rand(-280, -50), life: rand(0.5, 1.0), col: c, s: big ? rand(4.5, 7) : rand(2.5, 4.5), g: 1,
+        rot: rand(0, 6.28), vr: rand(-9, 9), chunk: big });
+    }
+  }
+  function themeOf(castle) { return castle.side === 'L' ? (S.themeL || 'default') : (S.themeR || 'default'); }
+  function brickCol(castle) { return ART ? ART.debrisColors(themeOf(castle)) : (castle.side === 'L' ? '#8fb7ff' : '#ffb08f'); }
   function puff(x, y, col, count, spd) {
     for (var i = 0; i < count; i++) S.parts.push({ x: x, y: y, vx: rand(-spd, spd), vy: rand(-spd, spd), life: rand(0.25, 0.55), col: col, s: rand(3, 6), g: 0 });
   }
@@ -371,16 +396,29 @@
       else if (g.hp <= 0) floatText(g.x, g.y - 34, 'MẤT LÍNH GÁC!', '#ffd34d');
     }
   }
+  // Đạn pháo đang trang bị (rules.js AMMO). AI luôn đạn tròn; online luôn đạn tròn.
+  function ammoOf(side) { return RULES.AMMO[(side === 'L' ? S && S.ammo : S && S.ammoE) || 'ball'] || RULES.AMMO.ball; }
+  function cannonCd(side) { return ammoOf(side).cd; }
   function fireCannon(side, tx, ty) {
-    var src = side === 'L' ? S.cannonP : S.cannonE;
+    var src = side === 'L' ? S.cannonP : S.cannonE, A = ammoOf(side);
+    var big = side === 'L' ? S.bigL > 0 : S.bigR > 0;
     tx = clamp(tx, brickW, W - brickW); ty = clamp(ty, 10, groundY);
     var T = clamp(Math.abs(tx - src.x) / 360, 0.55, 1.5);
     var vx = (tx - src.x) / T;
     var vy = (ty - src.y - 0.5 * GRAV * T * T) / T;
-    S.balls.push({ side: side, kind: 'cannon', x: src.x, y: src.y, vx: vx, vy: vy, r: Math.max(8, brickH * 0.5), dmg: CANNON_DMG, life: 4 });
-    puff(src.x, src.y, '#ffe6a3', 8, 120);
-    S.shake = Math.max(S.shake, 3);
-    if (side === 'L') { S.aimAngle = Math.atan2(vy, vx); sfx('fire'); }
+    var r0 = Math.max(8, brickH * 0.5), shot = ++S.shotN;
+    for (var k = 0; k < A.n; k++) {
+      // đạn chùm: viên giữa đi đúng đường ngắm, hai viên kia ngắn/dài hơn một chút
+      var f = A.n > 1 ? (k - (A.n - 1) / 2) * 2 / (A.n - 1) * A.spread : 0;
+      S.balls.push({ side: side, kind: 'cannon', ammo: A === RULES.AMMO.bomb ? 'bomb' : A.n > 1 ? 'scatter' : 'ball', shot: shot,
+        x: src.x, y: src.y, vx: vx * (1 + f), vy: vy * (1 + f * 0.35), r: r0 * A.size * (big ? 1.3 : 1), dmg: A.dmg,
+        hr: (r0 + brickW * 0.6) * A.blast * (big ? RULES.BIG_BLAST : 1), unitDmg: A.unitDmg + (big ? 3 : 0), big: big, life: 4 });
+    }
+    if (big) { if (side === 'L') S.bigL--; else S.bigR--; }
+    puff(src.x, src.y, big ? '#ffb347' : '#ffe6a3', big ? 14 : 8, 120);
+    S.shake = Math.max(S.shake, big ? 5 : 3);
+    if (side === 'L') { S.aimAngle = Math.atan2(vy, vx); S.recoilL = 1; sfx('fire'); }
+    else { S.aimAngleE = Math.atan2(vy, vx); S.recoilR = 1; }
   }
   // bomber lobs a bomb at (tx,ty); reuses the ball pipeline (kind 'bomb')
   function lobBomb(un, tx, ty) {
@@ -388,6 +426,90 @@
     var vx = (tx - un.x) / T, vy = (ty - (un.y - un.t.r) - 0.5 * GRAV * T * T) / T;
     S.balls.push({ side: un.side, kind: 'bomb', x: un.x, y: un.y - un.t.r, vx: vx, vy: vy, r: Math.max(6, brickH * 0.38), dmg: un.t.dmg, life: 3 });
   }
+  // Đạn có unitDmg (đạn chùm, bom phá, đạn lớn) làm bị thương lính MẶT ĐẤT của bên `victim` trong vùng nổ.
+  function blastUnits(ball, victim) {
+    if (!ball.unitDmg) return 0;
+    var n = 0, rr = (ball.hr || 20) * 1.1;
+    for (var i = 0; i < S.units.length; i++) {
+      var u = S.units[i];
+      if (u.side !== victim || u.ug || u.hp <= 0) continue;
+      var dx = u.x - ball.x, dy = (u.y - u.t.r * 0.5) - ball.y;
+      if (dx * dx + dy * dy <= rr * rr) { u.hp -= ball.unitDmg; n++; }
+    }
+    if (n && ball.side === 'L') floatText(ball.x, ball.y - 26, 'TRÚNG ' + n + ' LÍNH!', '#ffe08a');
+    return n;
+  }
+  function shockwave(x, y, r) { S.rings.push({ x: x, y: y, r: r * 0.4, R: r * 1.25, life: 0.32, max: 0.32 }); }
+
+  // ---------- khinh khí cầu tiếp tế (rules.js BALLOON) ----------
+  var LOOT_TXT = { big: '💣 ĐẠN LỚN x' + RULES.BIG_SHOTS, energy: '⚡ +' + RULES.LOOT_ENERGY + ' NĂNG LƯỢNG', repair: '🧱 SỬA ' + RULES.LOOT_REPAIR + ' GẠCH' };
+  var LOOT_IC = { big: '💣', energy: '⚡', repair: '🧱' };
+  function updateBalloon(dt) {
+    var B = RULES.BALLOON;
+    if (S.overtime) { if (S.balloon) S.balloon = null; return; }
+    if (!S.balloon) {
+      S.balloonT -= dt;
+      if (S.balloonT <= 0) {
+        var dir = S.balloonN++ % 2 ? -1 : 1;
+        S.balloon = { x: dir > 0 ? -24 : W + 24, y0: H * (B.minY + Math.random() * (B.maxY - B.minY)), y: 0, dir: dir, t: 0, loot: RULES.pickLoot(), pop: 0 };
+        S.balloon.y = S.balloon.y0;
+        S.balloonT = B.every;
+        if (!S.balloonTip) { S.balloonTip = true; flashHint('🎈 Khinh khí cầu tiếp tế! Bắn trúng để nhận ' + LOOT_IC[S.balloon.loot], 2.6); }
+      }
+      return;
+    }
+    var bl = S.balloon;
+    bl.t += dt; bl.x += bl.dir * B.speed * dt; bl.y = bl.y0 + Math.sin(bl.t * 1.6) * 7;
+    if (bl.x < -40 || bl.x > W + 40) S.balloon = null;
+  }
+  function hitBalloon(ball) {
+    var bl = S.balloon, dx = ball.x - bl.x, dy = ball.y - (bl.y - 6), rr = ball.r + RULES.BALLOON.r;
+    if (dx * dx + dy * dy > rr * rr) return false;
+    S.balloon = null;
+    var side = ball.side, loot = bl.loot;
+    for (var i = 0; i < 26; i++) S.parts.push({ x: bl.x, y: bl.y - 6, vx: rand(-200, 200), vy: rand(-260, 60), life: rand(0.6, 1.1),
+      col: ['#ffd24a', '#ff6b5b', '#4fa3ff', '#7fe08a', '#fff'][i % 5], s: rand(3, 5), g: 1, rot: rand(0, 6.28), vr: rand(-12, 12), chunk: false });
+    shockwave(bl.x, bl.y - 6, 30);
+    sfx('pop');
+    if (loot === 'big') { if (side === 'L') S.bigL = RULES.BIG_SHOTS; else S.bigR = RULES.BIG_SHOTS; }
+    else if (loot === 'energy') { if (side === 'L') S.energy = Math.min(ENERGY_MAX, S.energy + RULES.LOOT_ENERGY); else S.ai.energy = Math.min(ENERGY_MAX, S.ai.energy + RULES.LOOT_ENERGY); }
+    else if (loot === 'repair') repairCastle(castleOf(side), RULES.LOOT_REPAIR);
+    floatText(bl.x, bl.y - 30, (side === 'L' ? '' : 'ĐỊCH: ') + LOOT_TXT[loot], side === 'L' ? '#fff3a0' : '#ffb3a8');
+    if (side === 'L') { S.score += 30; flashHint(LOOT_TXT[loot] + '!', 1.6); }
+    return true;
+  }
+  // Thả lại gạch từ trên trời xuống các cột thiếu nhiều nhất (không vượt chiều cao gốc).
+  function repairCastle(c, n) {
+    var plan = RULES.repairPlan(c.cols.map(function (col) { return { have: col.bricks.length, max: col.heights0 }; }), n);
+    plan.forEach(function (ci, k) {
+      var col = c.cols[ci], j = col.bricks.length, top = j ? col.bricks[j - 1].y : groundY;
+      col.bricks.push({ hp: c.brickHp || BRICK_HP, y: Math.min(top - brickH, groundY - (j + 1) * brickH) - 60 - k * 30, vy: 0, flash: 0.3,
+        v: j % 3, par: j % 2, top: j === col.heights0 - 1, deco: null });
+    });
+  }
+  function drawBalloon(bl) {
+    var x = bl.x, y = bl.y, sway = Math.sin(bl.t * 1.6) * 0.06;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(sway);
+    var INK = '#1d1626';
+    // dây + giỏ hàng
+    ctx.strokeStyle = INK; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(-8, 2); ctx.lineTo(-5, 16); ctx.moveTo(8, 2); ctx.lineTo(5, 16); ctx.stroke();
+    ctx.fillStyle = INK; ctx.fillRect(-7, 15, 14, 10);
+    ctx.fillStyle = '#b07840'; ctx.fillRect(-6, 16, 12, 8);
+    ctx.fillStyle = '#7a4e26'; ctx.fillRect(-6, 19, 12, 1); ctx.fillRect(-1, 16, 1, 8);
+    // bóng sọc
+    ctx.beginPath(); ctx.ellipse(0, -10, 14, 16, 0, 0, 6.29); ctx.fillStyle = '#ff6b5b'; ctx.fill();
+    ctx.save(); ctx.clip();
+    ctx.fillStyle = '#ffd24a'; ctx.fillRect(-14, -26, 7, 34); ctx.fillRect(1, -26, 7, 34);
+    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(-5, -17, 4, 7, -0.3, 0, 6.29); ctx.fill();
+    ctx.restore();
+    ctx.lineWidth = 1.6; ctx.strokeStyle = INK; ctx.beginPath(); ctx.ellipse(0, -10, 14, 16, 0, 0, 6.29); ctx.stroke();
+    // nhãn quà
+    ctx.beginPath(); ctx.arc(0, -10, 8, 0, 6.29); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
+    ctx.font = '10px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(LOOT_IC[bl.loot], 0, -9.5);
+    ctx.restore();
+  }
+
   function scoreHit(x, y, destroyed, combos) {
     if (!destroyed) return;
     if (combos) { S.combo++; S.comboTmr = COMBO_WINDOW; }
@@ -411,9 +533,9 @@
     if (!S.running || S.over) return;
     if (S.cannonCd > 0) { flashHint('Đại bác đang hồi…'); return; }
     if (a.x < W * 0.4) { flashHint('Chạm/kéo phía địch (bên phải) để bắn 💥'); return; }
-    if (S.online) { netSend('fire', { x: Math.round(netX(a.x) * 10) / 10, y: Math.round(a.y * 10) / 10 }); S.cannonCd = CANNON_CD; return; }
+    if (S.online) { netSend('fire', { x: Math.round(netX(a.x) * 10) / 10, y: Math.round(a.y * 10) / 10 }); S.cannonCd = CANNON_CD; S.recoilL = 1; return; }
     fireCannon('L', a.x, a.y);
-    S.cannonCd = CANNON_CD;
+    S.cannonCd = cannonCd('L');
   }
   cv.addEventListener('pointerdown', function (e) { e.preventDefault(); var p = toWorld(e.clientX, e.clientY); aimStart(p.x, p.y); });
   cv.addEventListener('pointermove', function (e) { if (S && S.aim) { e.preventDefault(); var p = toWorld(e.clientX, e.clientY); aimMove(p.x, p.y); } });
@@ -442,11 +564,12 @@
     if (!S.running || S.over) return;
     initAudio();
     var t = UNIT_TYPES[key];
+    if (cardOrder().indexOf(key) < 0) return;                  // quân không có trong đội hình
     if (S.energy < t.cost) { flashHint('Chưa đủ năng lượng ⚡'); return; }
     S.energy -= t.cost;
     if (S.online) netSend('deploy', { k: key }); else spawnUnit('L', key);
     sfx('deploy');
-    S.cardEls[key].animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 200 });
+    if (S.cardEls && S.cardEls[key]) S.cardEls[key].animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 200 });
   }
 
   // ---------- AI ----------
@@ -461,7 +584,7 @@
       var costs = {}; CARD_ORDER.forEach(function (key) { costs[key] = UNIT_TYPES[key].cost; });
       // đặc công AI chỉ ra khi còn cột để phá và không quá 2 cái cùng lúc
       var nDig = 0; for (var q3 = 0; q3 < S.units.length; q3++) if (S.units[q3].side === 'R' && S.units[q3].ug) nDig++;
-      var opts = nDig >= 2 ? CARD_ORDER_ONLINE : CARD_ORDER;
+      var opts = (S.aiDeck || CARD_ORDER).filter(function (key) { return !(nDig >= 2 && key === 'sapper'); });
       var choice = RULES.aiPick(opts, ai.energy, threat, k, costs);
       if (choice.pick) { ai.energy -= UNIT_TYPES[choice.pick].cost; spawnUnit('R', choice.pick); }
       ai.deployTmr = choice.wait ? 0.4 : rand(4.2 - 3.2 * k, 6.0 - 4.4 * k);   // màn thấp: ra lính chậm, phí năng lượng ở trần
@@ -479,10 +602,19 @@
       }
       if (su.aiHunt && !su.aiShot && su.x <= W * 0.6 && (!dig || su.x > dig.x)) dig = su;
     }
+    // Khinh khí cầu: như người chơi, AI chỉ ngắm được 60% sân phía mình; mỗi quả quyết một lần có tranh không.
+    var bl = S.balloon;
+    if (bl && bl.aiTry == null) { bl.aiTry = rand(0, 1) < 0.2 + 0.5 * k; }
     if (ai.fireTmr <= 0) {
       var scatter = brickW * (2.4 - 2.15 * k); // màn 1 bắn trượt nhiều, màn 20 gần như trúng
       var fi = frontColumn(S.left);
-      if (dig) {
+      if (bl && bl.aiTry && !bl.aiShot && bl.x > W * 0.05 && bl.x < W * 0.6) {
+        bl.aiShot = true;
+        var px = bl.x, Tb = 0.6;
+        for (var it = 0; it < 3; it++) { Tb = clamp(Math.abs(px - S.cannonE.x) / 360, 0.55, 1.5); px = bl.x + bl.dir * RULES.BALLOON.speed * Tb; }
+        var es = 30 * (1.2 - k);
+        fireCannon('R', px + rand(-es, es), bl.y - 6 + rand(-es, es) * 0.6);
+      } else if (dig) {
         // bắn xuống đất ngay trên đầu hầm, đón đầu theo tốc độ đào
         dig.aiShot = true;
         var T = clamp(Math.abs(dig.x - S.cannonE.x) / 360, 0.55, 1.5);
@@ -512,6 +644,7 @@
     if (S.comboTmr > 0) { S.comboTmr -= dt; if (S.comboTmr <= 0) S.combo = 0; }
     if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 24);
     updateAI(dt);
+    updateBalloon(dt);
     settleBricks(dt);
     animUnits(dt);
 
@@ -523,19 +656,27 @@
       for (var s = 0; s < steps && !gone; s++) {
         ball.vy += GRAV * sdt; ball.x += ball.vx * sdt; ball.y += ball.vy * sdt; ball.life -= sdt;
         var tside = other(ball.side);
+        if (ball.kind === 'cannon' && S.balloon && hitBalloon(ball)) { gone = true; break; }
         if (S.field && !ball.gHit) hitGuardsByBall(ball, tside);
-        var res = hitForts(tside, ball.x, ball.y, ball.dmg, ball.r + brickW * (ball.kind === 'bomb' ? 0.5 : 0.6));
+        // Chạm (bán kính nhỏ) rồi mới nổ (bán kính hr): đạn lớn / bom phá không nổ sớm khi sượt qua đỉnh tiền đồn.
+        var contact = ball.r + brickW * (ball.kind === 'bomb' ? 0.5 : 0.6);
+        if (ball.hr) contact = Math.min(contact, ball.hr);
+        var res = touchForts(tside, ball.x, ball.y, contact) ? hitForts(tside, ball.x, ball.y, ball.dmg, Math.max(contact, ball.hr || 0)) : { touched: 0, destroyed: 0 };
         if (res.touched > 0) {
-          var big = ball.kind !== 'bomb';
-          puff(ball.x, ball.y, '#ffd98a', big ? 16 : 10, 220); S.shake = Math.max(S.shake, big ? 9 : 5); sfx('boom');
+          var big = ball.kind !== 'bomb', boomR = ball.hr || 20;
+          puff(ball.x, ball.y, '#ffd98a', big ? 16 : 10, 220); S.shake = Math.max(S.shake, ball.big ? 13 : big ? 9 : 5); sfx('boom');
+          if (ball.hr && ball.hr > 26) shockwave(ball.x, ball.y, boomR);
+          blastUnits(ball, tside);
           if (ball.side === 'L') scoreHit(ball.x, ball.y, res.destroyed, ball.kind === 'cannon');
           else floatText(ball.x, ball.y - 10, big ? 'BÙM!' : '💥', '#ffd34d');
           gone = true;
         } else if (ball.y >= groundY - 2) {
           var caved = S.field ? caveIn(ball.x, tside, ball.side) : 0;
           puff(ball.x, groundY, '#caa66a', 10, 120); S.shake = Math.max(S.shake, 4);
-          if (caved) sfx('boom');
-          else if (ball.side === 'L' && ball.kind === 'cannon' && !ball.gHit) resetCombo();
+          if (ball.hr && ball.hr > 26) shockwave(ball.x, groundY - 4, ball.hr);
+          var hitU = blastUnits(ball, tside);
+          if (caved || hitU) sfx('boom');
+          else if (ball.side === 'L' && ball.kind === 'cannon' && !ball.gHit && ball.ammo !== 'scatter') resetCombo();
           gone = true;
         }
         else if (ball.x < -30 || ball.x > W + 30 || ball.life <= 0) gone = true;
@@ -668,9 +809,13 @@
   function stepFx(dt) {
     for (var p = S.parts.length - 1; p >= 0; p--) {
       var pt = S.parts[p]; pt.life -= dt; if (pt.g) pt.vy += GRAV * 0.6 * dt;
-      pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; if (pt.rot != null) pt.rot += pt.vr * dt;
+      // mảnh gạch nảy nhẹ trên mặt đất rồi nằm lại một lúc
+      if (pt.chunk && pt.y > groundY - pt.s / 2) { pt.y = groundY - pt.s / 2; pt.vy *= -0.3; pt.vx *= 0.55; pt.vr *= 0.5; }
       if (pt.life <= 0) S.parts.splice(p, 1);
     }
+    S.recoilL = Math.max(0, (S.recoilL || 0) - dt * 4); S.recoilR = Math.max(0, (S.recoilR || 0) - dt * 4);
+    if (S.rings) for (var q = S.rings.length - 1; q >= 0; q--) { S.rings[q].life -= dt; if (S.rings[q].life <= 0) S.rings.splice(q, 1); }
     for (var f = S.floats.length - 1; f >= 0; f--) { var fl = S.floats[f]; fl.life -= dt; fl.y -= 30 * dt; if (fl.life <= 0) S.floats.splice(f, 1); }
     for (var d = S.dead.length - 1; d >= 0; d--) { S.dead[d].t += dt * 1.5; if (S.dead[d].t >= 1) S.dead.splice(d, 1); }
   }
@@ -786,32 +931,36 @@
   }
   function shiftRed(hex) { return hex; }
 
+  var FRAME_DT = 0.016;
   function render() {
     ctx.save();
-    // sky (toạ độ màn hình — phủ kín cả khi thế giới online hẹp hơn màn hình)
-    var g = ctx.createLinearGradient(0, 0, 0, SH);
-    g.addColorStop(0, '#8fd3ff'); g.addColorStop(0.7, '#bfe9ff'); g.addColorStop(1, '#e7f7e0');
-    ctx.fillStyle = g; ctx.fillRect(-20, -20, SW + 40, SH + 40);
-    if (S && S.shake > 0.3) ctx.translate(rand(-S.shake, S.shake), rand(-S.shake, S.shake));
+    var arena = (S && S.arena) || 'meadow', night = ART && ART.ARENA[arena] && ART.ARENA[arena].night;
+    // trời + phông nền (toạ độ màn hình; chân trời trùng mặt đất của thế giới)
+    ART.drawSky(ctx, arena, SW, SH, VY + groundY * VS, TNOW, DPR);
+    // rung màn hình: tổng sin mượt, không random từng khung (art/juice.md)
+    if (S && S.shake > 0.3) ctx.translate(Math.sin(TNOW * 53) * S.shake * 0.75, Math.cos(TNOW * 41) * S.shake * 0.75);
     ctx.translate(VX, VY); ctx.scale(VS, VS);
-    // distant hills
-    ctx.fillStyle = '#a7d7a0'; hill(0.2, 0.62); hill(0.55, 0.66); hill(0.85, 0.6);
-    // ground
-    ctx.fillStyle = '#6bbf59'; ctx.fillRect(-2000, groundY, W + 4000, 4000);
-    if (UG) drawUnderground();
-    ctx.fillStyle = '#5aa84a'; ctx.fillRect(-2000, groundY, W + 4000, 6);
+    ART.setup(brickW, brickH, DPR * VS);
+    ART.drawGround(ctx, arena, { x0: -VX / VS - 60, x1: (SW - VX) / VS + 60, groundY: groundY, UG: UG, bw: brickW,
+      forts: S && S.left ? [S.left, S.right] : [] });
 
     if (S) {
       if (S.field) drawTunnels();
-      drawCastle(S.left, '#3aa0ff');
-      drawCastle(S.right, '#ff4d4d');
-      if (S.outL) { drawCastle(S.outL, '#3aa0ff'); drawCastle(S.outR, '#ff4d4d'); }
+      var fo = function (c, theme, team) { ART.drawFort(ctx, c, { theme: theme, team: team, bw: brickW, bh: brickH, groundY: groundY, t: TNOW, night: night }); };
+      fo(S.left, S.themeL || 'default', 'L');
+      fo(S.right, S.themeR || 'default', 'R');
+      if (S.outL) { fo(S.outL, S.themeL || 'default', 'L'); fo(S.outR, S.themeR || 'default', 'R'); }
       if (S.field) S.guards.forEach(drawGuard);
-      // cannons (player barrel tracks the aim / last shot)
+      // đại bác trên giàn gỗ (nòng người chơi bám theo tay ngắm / phát gần nhất)
       var pAng = S.aim ? Math.atan2(S.aim.y - S.cannonP.y, S.aim.x - S.cannonP.x) : (S.aimAngle != null ? S.aimAngle : -0.85);
-      drawCannon(S.cannonP, '#2b7fe0', S.cannonCd > 0, pAng);
-      drawCannon(S.cannonE, '#c23030', false, S.aimAngleE != null ? S.aimAngleE : -2.25);
-      if (window.CastleSprites) S.dead.forEach(function (d) {
+      ART.drawCannon(ctx, S.cannonP, { team: 'L', angle: pAng, cdFrac: S.cannonCd > 0 ? clamp(S.cannonCd / (S.online ? CANNON_CD : cannonCd('L')), 0, 1) : 0,
+        recoil: S.recoilL || 0, fort: S.left, bw: brickW, groundY: groundY, big: S.bigL > 0 });
+      ART.drawCannon(ctx, S.cannonE, { team: 'R', angle: S.aimAngleE != null ? S.aimAngleE : -2.25, cdFrac: 0,
+        recoil: S.recoilR || 0, fort: S.right, bw: brickW, groundY: groundY, big: S.bigR > 0 });
+      if (S.bigL > 0) { ctx.font = '900 11px -apple-system,sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd24a'; ctx.strokeStyle = '#1d1626'; ctx.lineWidth = 3;
+        ctx.strokeText('💣x' + S.bigL, S.cannonP.x, S.cannonP.y - 22); ctx.fillText('💣x' + S.bigL, S.cannonP.x, S.cannonP.y - 22); }
+      if (S.balloon) drawBalloon(S.balloon);
+      S.dead.forEach(function (d) {
         CastleSprites.draw(ctx, d.type, { x: d.x, y: d.y != null ? d.y : groundY, s: d.s, dir: d.dir, team: d.side, walk: 0, moving: false, atk: 9, dead: d.t, t: TNOW });
       });
       S.units.forEach(function (u) { if (!u.ug) drawUnit(u); });
@@ -819,42 +968,50 @@
       // arrows
       ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 2.5;
       S.arrows.forEach(function (ar) { var a = Math.atan2(ar.vy, ar.vx); ctx.save(); ctx.translate(ar.x, ar.y); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(6, 0); ctx.stroke(); ctx.fillStyle = '#3a2a1a'; ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(2, -3); ctx.lineTo(2, 3); ctx.fill(); ctx.restore(); });
-      // cannonballs & bombs
-      S.balls.forEach(function (b) {
-        var isBomb = b.kind === 'bomb';
-        ctx.fillStyle = isBomb ? '#33204d' : '#2b2b33'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.29); ctx.fill();
-        ctx.fillStyle = isBomb ? '#7a52a8' : '#5a5a66'; ctx.beginPath(); ctx.arc(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.35, 0, 6.29); ctx.fill();
-        if (isBomb) { ctx.strokeStyle = '#ffce54'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(b.x, b.y - b.r); ctx.lineTo(b.x + 3, b.y - b.r - 4); ctx.stroke(); }
+      S.balls.forEach(drawBall);
+      // vòng sóng nổ
+      if (S.rings) S.rings.forEach(function (r) {
+        var k = 1 - r.life / r.max; ctx.globalAlpha = (1 - k) * 0.8; ctx.strokeStyle = '#fff3c4'; ctx.lineWidth = 3 * (1 - k) + 1;
+        ctx.beginPath(); ctx.arc(r.x, r.y, r.r + (r.R - r.r) * k, 0, 6.29); ctx.stroke();
       });
-      // particles
-      S.parts.forEach(function (p) { ctx.globalAlpha = clamp(p.life * 2, 0, 1); ctx.fillStyle = p.col; ctx.fillRect(p.x, p.y, p.s, p.s); });
       ctx.globalAlpha = 1;
+      // particles: mảnh gạch xoay có viền, bụi/khói là ô vuông mờ
+      S.parts.forEach(function (p) {
+        ctx.globalAlpha = clamp(p.life * 2, 0, 1); ctx.fillStyle = p.col;
+        if (p.rot != null) {
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          if (p.chunk) { ctx.fillStyle = '#1d1626'; ctx.fillRect(-p.s / 2 - 1, -p.s * 0.35 - 1, p.s + 2, p.s * 0.7 + 2); ctx.fillStyle = p.col; }
+          ctx.fillRect(-p.s / 2, -p.s * 0.35, p.s, p.s * 0.7); ctx.restore();
+        } else ctx.fillRect(p.x, p.y, p.s, p.s);
+      });
+      ctx.globalAlpha = 1;
+      ART.stepFx(ctx, FRAME_DT, groundY);
       // floats
-      S.floats.forEach(function (f) { ctx.globalAlpha = clamp(f.life, 0, 1); ctx.fillStyle = f.col; ctx.font = '900 18px -apple-system,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(f.txt, f.x, f.y); });
+      S.floats.forEach(function (f) {
+        ctx.globalAlpha = clamp(f.life, 0, 1); ctx.font = '900 17px -apple-system,sans-serif'; ctx.textAlign = 'center';
+        ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(29,22,38,.75)'; ctx.strokeText(f.txt, f.x, f.y); ctx.fillStyle = f.col; ctx.fillText(f.txt, f.x, f.y);
+      });
       ctx.globalAlpha = 1;
     }
     ctx.restore();
+    ART.drawAmbient(ctx, arena, SW, SH, TNOW);
     drawHudText();
+  }
+  // Đạn: sắt có điểm sáng; đạn lớn rực cam; bom phá có ngòi cháy; bom của pháo thủ tím.
+  function drawBall(b) {
+    var isBomb = b.kind === 'bomb' || b.ammo === 'bomb';
+    if (b.big) { var gl = ctx.createRadialGradient(b.x, b.y, b.r * 0.5, b.x, b.y, b.r * 2.2); gl.addColorStop(0, 'rgba(255,170,60,.55)'); gl.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 2.2, 0, 6.29); ctx.fill(); }
+    ctx.fillStyle = '#1d1626'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 1.2, 0, 6.29); ctx.fill();
+    ctx.fillStyle = b.kind === 'bomb' ? '#33204d' : b.big ? '#5a2a1a' : '#2b2b33'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.29); ctx.fill();
+    ctx.fillStyle = b.kind === 'bomb' ? '#7a52a8' : b.big ? '#ff9a4a' : '#6a6a7a'; ctx.beginPath(); ctx.arc(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.35, 0, 6.29); ctx.fill();
+    if (isBomb) {
+      ctx.strokeStyle = '#ffce54'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(b.x, b.y - b.r); ctx.lineTo(b.x + 3, b.y - b.r - 4); ctx.stroke();
+      ctx.fillStyle = (TNOW * 12 | 0) % 2 ? '#fff3a0' : '#ff7a2f'; ctx.beginPath(); ctx.arc(b.x + 3, b.y - b.r - 4.5, 1.8, 0, 6.29); ctx.fill();
+    }
   }
   // ---------- dải đất cắt lớp + hầm ----------
   // Sỏi đá cố định theo toạ độ (băm số) để không nhấp nháy giữa các khung hình.
   function hash(n) { var x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
-  function drawUnderground() {
-    var g = ctx.createLinearGradient(0, groundY, 0, groundY + UG + 80);
-    g.addColorStop(0, '#9a6a3f'); g.addColorStop(0.55, '#7a5230'); g.addColorStop(1, '#5b3b22');
-    ctx.fillStyle = g; ctx.fillRect(-2000, groundY + 4, W + 4000, 4000);
-    ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(-2000, groundY + UG * 0.55, W + 4000, 2);
-    for (var i = 0; i < 46; i++) {
-      var px = hash(i) * W, py = groundY + 10 + hash(i + 99) * (UG + 50), r = 1.5 + hash(i + 7) * 2.8;
-      ctx.fillStyle = hash(i + 3) > 0.5 ? 'rgba(60,38,20,.55)' : 'rgba(200,170,130,.25)';
-      ctx.beginPath(); ctx.ellipse(px, py, r * 1.3, r, 0, 0, 6.29); ctx.fill();
-    }
-    // móng đá dưới hai lâu đài
-    if (S && S.left) [S.left, S.right].forEach(function (c) {
-      var x0 = Math.min(c.cols[0].x, c.cols[c.cols.length - 1].x) - 3, w = c.cols.length * brickW + 6;
-      ctx.fillStyle = 'rgba(70,70,80,.45)'; roundRect(x0, groundY + 3, w, 9, 3); ctx.fill();
-    });
-  }
   function drawTunnels() {
     var th = tunH();
     for (var i = 0; i < S.tunnels.length; i++) {
@@ -903,20 +1060,6 @@
       ctx.fillStyle = g.side === 'L' ? '#7fe08a' : '#ff7a6b'; ctx.fillRect(g.x - bw / 2, top, bw * f, 2);
     }
   }
-  function hill(cx, cy) { ctx.beginPath(); ctx.ellipse(W * cx, H * cy, W * 0.42, H * 0.16, 0, 0, 6.29); ctx.fill(); }
-  function drawCannon(pos, col, cooling, angle) {
-    ctx.save(); ctx.translate(pos.x, pos.y);
-    // barrel (behind the hub)
-    ctx.save(); ctx.rotate(angle || 0);
-    ctx.fillStyle = '#242430'; roundRect(0, -5, 24, 10, 4); ctx.fill();
-    ctx.fillStyle = '#3a3a48'; roundRect(20, -5, 5, 10, 3); ctx.fill();
-    ctx.restore();
-    // hub
-    ctx.fillStyle = col; roundRect(-13, -10, 26, 19, 6); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.18)'; roundRect(-13, -10, 26, 6, 6); ctx.fill();
-    if (cooling) { ctx.fillStyle = 'rgba(0,0,0,.4)'; roundRect(-13, -10, 26, 19, 6); ctx.fill(); }
-    ctx.restore();
-  }
   function drawAimPreview() {
     var a = S.aim; if (a.x < W * 0.4) return;
     var src = S.cannonP;
@@ -935,8 +1078,24 @@
     ctx.beginPath(); ctx.arc(tx, ty, 11, 0, 6.29); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(tx - 15, ty); ctx.lineTo(tx + 15, ty); ctx.moveTo(tx, ty - 15); ctx.lineTo(tx, ty + 15); ctx.stroke();
   }
+  // Băng rôn đấu trường đầu trận: trượt vào (easeOutBack), giữ, mờ đi.
+  function showArenaBanner() { S.intro = 2.2; }
+  function drawArenaBanner() {
+    var t = 2.2 - S.intro, inK = clamp(t / 0.35, 0, 1), outK = clamp(S.intro / 0.4, 0, 1);
+    var e = 1 + 2.70158 * Math.pow(inK - 1, 3) + 1.70158 * Math.pow(inK - 1, 2);   // easeOutBack
+    var y = SH * 0.3, x = SW / 2 + (1 - e) * -SW * 0.6;
+    ctx.save(); ctx.globalAlpha = outK; ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(29,22,38,.82)'; ctx.beginPath(); ctx.moveTo(-150, -30); ctx.lineTo(150, -30); ctx.lineTo(136, 0); ctx.lineTo(150, 30); ctx.lineTo(-150, 30); ctx.lineTo(-136, 0); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd24a'; ctx.font = '900 11px -apple-system,sans-serif';
+    var idx = RULES.ARENAS.map(function (a) { return a.id; }).indexOf(S.arena) + 1;
+    ctx.fillText(S.mode === 'standard' ? 'ĐẤU CHUẨN · ĐẤU TRƯỜNG ' + idx : 'ĐẤU TRƯỜNG ' + idx + ' · MÀN ' + S.level, 0, -13);
+    ctx.fillStyle = '#fff'; ctx.font = '900 22px -apple-system,sans-serif'; ctx.fillText(String(S.arenaName || '').toUpperCase(), 0, 9);
+    ctx.restore();
+  }
   function drawHudText() {
     if (!S) return;
+    if (S.intro > 0 && !S.online) drawArenaBanner();
     ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.4)';
     ctx.font = '900 16px -apple-system,sans-serif'; ctx.fillStyle = '#fff';
     var sTxt = '⭐ ' + S.score;
@@ -990,7 +1149,8 @@
       units: [], balls: [], arrows: [], parts: [], floats: [], dead: [],
       field: false, outL: null, outR: null, guards: [], tunnels: [], sapperN: 0,   // online: luật cổ điển
       level: 'ONLINE', mode: 'online', lv: RULES.matchLevels('standard', null, 1),
-      score: 0, combo: 0, comboTmr: 0, aim: null, aimAngle: null, hpL: 1, hpR: 1, cardEls: null, result: null
+      score: 0, combo: 0, comboTmr: 0, aim: null, aimAngle: null, hpL: 1, hpR: 1, cardEls: null, result: null,
+      arena: 'meadow', themeL: SKIN_ID(), themeR: 'default', rings: [], recoilL: 0, recoilR: 0, bigL: 0, bigR: 0, shotN: 0, balloon: null
     };
     NET.units = {}; NET.balls = {}; NET.arrows = {}; NET.gotEnd = false;
     document.body.classList.add('online');
@@ -1094,7 +1254,7 @@
   function syncCastle(c, cols) {
     for (var i = 0; i < c.cols.length && i < cols.length; i++) {
       var col = c.cols[i], str = cols[i];
-      while (col.bricks.length > str.length) { var b = col.bricks.pop(); debris(col.x + brickW / 2, b.y + brickH / 2, c.side === 'L' ? '#8fb7ff' : '#ffb08f', 4); }
+      while (col.bricks.length > str.length) { var b = col.bricks.pop(); debris(col.x + brickW / 2, b.y + brickH / 2, brickCol(c), 4); }
       while (col.bricks.length < str.length) col.bricks.push({ hp: BRICK_HP, y: groundY - (col.bricks.length + 1) * brickH, vy: 0, flash: 0 });
       for (var j = 0; j < str.length; j++) {
         var hp = +str.charAt(j);
@@ -1137,7 +1297,7 @@
         var c = d.s === NET.side ? S.left : S.right, col = c.cols[d.c];
         if (col && col.bricks[d.j]) {
           var b = col.bricks.splice(d.j, 1)[0];
-          debris(col.x + brickW / 2, b.y + brickH / 2, c.side === 'L' ? '#8fb7ff' : '#ffb08f', 8);
+          debris(col.x + brickW / 2, b.y + brickH / 2, brickCol(c), 8);
         }
       } else if (n === 'shot') {
         var side = netSide(d.s), vx = netFlip() ? -d.vx : d.vx;
@@ -1145,7 +1305,7 @@
         NET.balls[d.id] = ball; S.balls.push(ball);
         if (d.k === 'cannon') {
           puff(ball.x, ball.y, '#ffe6a3', 8, 120); S.shake = Math.max(S.shake, 3);
-          if (side === 'L') S.aimAngle = Math.atan2(d.vy, vx); else S.aimAngleE = Math.atan2(d.vy, vx);
+          if (side === 'L') { S.aimAngle = Math.atan2(d.vy, vx); S.recoilL = 1; } else { S.aimAngleE = Math.atan2(d.vy, vx); S.recoilR = 1; }
           sfx('fire');
         }
       } else if (n === 'boom') {
@@ -1226,6 +1386,7 @@
     var why = res.ff ? (res.ff === me ? 'Bạn đã rời trận' : 'Đối thủ bỏ trận') : res.ko ? 'Phá sập lâu đài!' : 'Hết giờ';
     document.getElementById('endScore').innerHTML = why + ' · Thành tích online: <b>' + PVP_W + '</b> thắng / <b>' + PVP_L + '</b> thua';
     document.getElementById('endReward').textContent = '';
+    showUnlocks([]);
     var again = document.getElementById('againBtn');
     again.textContent = 'ĐẤU LẠI ↻'; again.disabled = false;
     document.getElementById('newMatchBtn').style.display = '';
@@ -1249,7 +1410,8 @@
   function frame(now) {
     if (!last) last = now;
     var dt = (now - last) / 1000; last = now; if (dt > 0.05) dt = 0.05;
-    TNOW += dt;
+    TNOW += dt; FRAME_DT = dt;
+    if (S && S.intro > 0) S.intro -= dt;
     if (S && S.online) { updateOnline(dt); syncHUD(); }
     else if (S && S.running && !S.over) { update(dt); syncHUD(); }
     if (NET && matchOv.classList.contains('show')) {
@@ -1269,11 +1431,17 @@
   // mode: 'campaign' (mặc định) | 'standard' (Đấu Chuẩn: mọi quân cấp 5, bảng 'standard').
   var MODE = 'campaign';
   var SKIN = RULES.SKINS.default;
+  function SKIN_ID() { return window.CastleEconomy ? CastleEconomy.skin() : 'default'; }
   function ownedLevels() { return (window.CastleEconomy && CastleEconomy.unitLevels()) || {}; }
+  // Trang bị đã lưu (loadout.js ghi cb_deck/cb_ammo) — luôn vá lại theo màn đã mở.
+  function savedDeck() { var d = null; try { d = JSON.parse(lsGet('cb_deck', 'null')); } catch (e) {} return RULES.fixDeck(d, LEVEL); }
+  function savedAmmo() { return RULES.fixAmmo(lsGet('cb_ammo', 'ball'), LEVEL); }
   function newGame(mode) {
     if (mode) MODE = mode;
     var skill = RULES.skill(LEVEL);
-    SKIN = RULES.skinFor(window.CastleEconomy ? CastleEconomy.skin() : 'default');
+    SKIN = RULES.skinFor(SKIN_ID());
+    // Đấu trường theo màn; Đấu Chuẩn bốc ngẫu nhiên một đấu trường (chỉ đổi cảnh + bộ quân AI)
+    var arena = MODE === 'standard' ? RULES.ARENAS[Math.floor(Math.random() * RULES.ARENAS.length)] : RULES.arenaFor(LEVEL);
     S = {
       running: true, over: false, time: ROUND, energy: RULES.START_ENERGY, overtime: false, overtimeUsed: false, finalRush: false, otStart: null, result: null, cannonCd: 0, shake: 0,
       left: buildCastle('L'), right: buildCastle('R'),
@@ -1284,13 +1452,18 @@
       aiSkill: skill, level: LEVEL, mode: MODE, lv: RULES.matchLevels(MODE, ownedLevels(), LEVEL),
       matchId: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), startedAt: Date.now(),
       score: 0, combo: 0, comboTmr: 0, aim: null, aimAngle: null,
-      hpL: 1, hpR: 1, cardEls: null
+      hpL: 1, hpR: 1, cardEls: null,
+      // đấu trường + trang bị + khinh khí cầu
+      arena: arena.id, arenaName: arena.name, themeL: SKIN_ID(), themeR: arena.theme, aiDeck: arena.ai.slice(),
+      deck: savedDeck(), ammo: savedAmmo(), ammoE: 'ball', bigL: 0, bigR: 0, shotN: 0,
+      balloon: null, balloonT: RULES.BALLOON.first, balloonN: 0, balloonTip: false, rings: [], recoilL: 0, recoilR: 0
     };
     buildGuards();
     resize();                     // trận trước có thể là online (thế giới cố định)
     buildCards();
     var tips = parseInt(lsGet('cb_tip_tunnel', '0'), 10) || 0;
-    if (tips < 3) {               // 3 trận đầu: giới thiệu hầm + tiền đồn
+    showArenaBanner();
+    if (tips < 3 && S.deck.indexOf('sapper') >= 0) {   // 3 trận đầu có đặc công: giới thiệu hầm
       lsSet('cb_tip_tunnel', String(tips + 1));
       flashHint('MỚI ⛏️ Đặc công đào hầm sang phá lâu đài — bắn xuống đất để SẬP HẦM địch!', 4.2);
     } else flashHint((MODE === 'standard' ? 'ĐẤU CHUẨN (mọi quân cấp 5)' : 'MÀN ' + LEVEL) + ' — kéo phía địch để ngắm bắn 💥');
@@ -1329,11 +1502,27 @@
     document.getElementById('endLevel').textContent = S.mode === 'standard' ? 'Đấu Chuẩn — điểm vào bảng Chuẩn' : result === 'win'
       ? (leveledUp ? '⬆️ Lên Màn ' + LEVEL + '!' : 'Màn tối đa — Màn ' + LEVEL)
       : 'Vẫn ở Màn ' + LEVEL + ' — thử lại nhé';
+    showUnlocks(leveledUp ? RULES.unlocksAt(LEVEL) : []);
     var nextBtn = document.getElementById('againBtn');
     nextBtn.textContent = S.mode === 'standard' ? 'ĐẤU LẠI ↻' : result === 'win' ? 'MÀN TIẾP ▶' : 'THỬ LẠI ↻';
     document.getElementById('endOv').classList.add('show');
   }
 
+  // Màn kết: chúc mừng thứ vừa mở khoá (quân, đạn, giao diện, đấu trường mới).
+  var UNLOCK_NAME = { rusher: '🐎 Kỵ binh', knight: '🛡️ Kiếm sĩ', archer: '🏹 Cung thủ', bomber: '💣 Pháo thủ', giant: '🪓 Khổng lồ', sapper: '⛏️ Đặc công' };
+  function showUnlocks(list) {
+    var el = document.getElementById('endUnlock'); if (!el) return;
+    if (!list.length) { el.classList.remove('show'); el.innerHTML = ''; return; }
+    var lines = list.map(function (u) {
+      if (u.kind === 'unit') return '🔓 Quân mới: <b>' + UNLOCK_NAME[u.id] + '</b> — thêm vào đội hình ở ⚔️ Trang bị';
+      if (u.kind === 'ammo') return '🔓 Đạn mới: <b>' + RULES.AMMO[u.id].ic + ' ' + RULES.AMMO[u.id].name + '</b> — ' + RULES.AMMO[u.id].desc;
+      if (u.kind === 'skin') return '🔓 Giao diện lâu đài: <b>' + RULES.SKINS[u.id].name + '</b>';
+      var a = RULES.ARENAS.filter(function (x) { return x.id === u.id; })[0];
+      return '🗺️ Đấu trường mới: <b>' + a.name + '</b>';
+    });
+    el.innerHTML = lines.join('<br>'); el.classList.add('show');
+    setTimeout(function () { sfx('pop'); }, 500);
+  }
   function refreshStartInfo() {
     var el = document.getElementById('startLevel');
     if (el) el.innerHTML = 'MÀN <b>' + LEVEL + '</b> · Kỷ lục ⭐ <b>' + BEST + '</b>' +
@@ -1381,7 +1570,9 @@
     setLevel: function (n) { LEVEL = clamp(n | 0, 1, 20); },
     step: function (dt) { if (S && S.running && !S.over) update(dt); },
     deploy: function (k) { tryDeploy(k); },
-    fire: function (x, y) { if (S.cannonCd <= 0) { fireCannon('L', x, y); S.cannonCd = CANNON_CD; return true; } return false; },
+    fire: function (x, y) { if (S.cannonCd <= 0) { fireCannon('L', x, y); S.cannonCd = cannonCd('L'); return true; } return false; },
+    setLoadout: function (deck, ammo) { if (deck) S.deck = RULES.fixDeck(deck, LEVEL); if (ammo) S.ammo = RULES.fixAmmo(ammo, LEVEL); buildCards(); return { deck: S.deck, ammo: S.ammo }; },
+    balloon: function (loot) { S.balloonT = 0; updateBalloon(0); if (S.balloon && loot) S.balloon.loot = loot; return S.balloon; },
     frontColumn: function (side) { var c = side === 'R' ? S.right : S.left; var i = frontColumn(c); return i < 0 ? null : { x: c.cols[i].x, n: c.cols[i].bricks.length }; },
     geo: function () { return { W: W, H: H, groundY: groundY, brickW: brickW, brickH: brickH, UG: UG, lanes: [laneY(0), laneY(1)] }; },
     spawn: function (side, k) { spawnUnit(side, k); },
