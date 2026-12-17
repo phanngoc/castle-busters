@@ -241,8 +241,9 @@
 
   // ---------- particles ----------
   // Mảnh gạch: col là một màu hoặc mảng màu chất liệu; mảnh to xoay tròn có viền mực.
+  var PARTS_MAX = 360;   // trần số hạt: nổ chùm liên tiếp không được kéo khung hình xuống
   function debris(x, y, col, count) {
-    for (var i = 0; i < count; i++) {
+    for (var i = 0; i < count && S.parts.length < PARTS_MAX; i++) {
       var c = Array.isArray(col) ? col[i % col.length] : col, big = i % 3 === 0;
       S.parts.push({ x: x + rand(-4, 4), y: y + rand(-3, 3), vx: rand(-150, 150), vy: rand(-280, -50), life: rand(0.5, 1.0), col: c, s: big ? rand(4.5, 7) : rand(2.5, 4.5), g: 1,
         rot: rand(0, 6.28), vr: rand(-9, 9), chunk: big });
@@ -251,7 +252,7 @@
   function themeOf(castle) { return castle.side === 'L' ? (S.themeL || 'default') : (S.themeR || 'default'); }
   function brickCol(castle) { return ART ? ART.debrisColors(themeOf(castle)) : (castle.side === 'L' ? '#8fb7ff' : '#ffb08f'); }
   function puff(x, y, col, count, spd) {
-    for (var i = 0; i < count; i++) S.parts.push({ x: x, y: y, vx: rand(-spd, spd), vy: rand(-spd, spd), life: rand(0.25, 0.55), col: col, s: rand(3, 6), g: 0 });
+    for (var i = 0; i < count && S.parts.length < PARTS_MAX; i++) S.parts.push({ x: x, y: y, vx: rand(-spd, spd), vy: rand(-spd, spd), life: rand(0.25, 0.55), col: col, s: rand(3, 6), g: 0 });
   }
   function floatText(x, y, txt, col) { S.floats.push({ x: x, y: y, txt: txt, col: col, life: 0.9 }); }
 
@@ -910,14 +911,20 @@
   function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
   var SPR_H = { knight: 35, rusher: 41, archer: 33, bomber: 34, giant: 48 };
+  // Một object tuỳ chọn dùng lại cho mọi lần CastleSprites.draw trong khung (draw đọc xong là thôi,
+  // không giữ lại) — luật build.md: không cấp phát trong vòng render.
+  var SPR = {};
+  function spr(x, y, s, dir, team, walk, moving, atk, hurt, t, dead, lean) {
+    SPR.x = x; SPR.y = y; SPR.s = s; SPR.dir = dir; SPR.team = team; SPR.walk = walk; SPR.moving = moving;
+    SPR.atk = atk; SPR.hurt = hurt; SPR.t = t; SPR.dead = dead; SPR.lean = lean; return SPR;
+  }
   function unitScale(un) { return un.t.r / 13; }
   function drawUnit(un) {
     if (window.CastleSprites) {
       var s = unitScale(un);
       // vừa ra quân: bật lên từ mặt đất
       var pop = un.born < 0.25 ? 0.6 + 0.4 * Math.sin(un.born / 0.25 * Math.PI / 2) : 1;
-      CastleSprites.draw(ctx, un.type, { x: un.x, y: groundY, s: s * pop, dir: un.dir, team: un.side, walk: un.walk, moving: un.moving,
-        atk: un.atkT, hurt: un.hurt, t: TNOW + un.bob });
+      CastleSprites.draw(ctx, un.type, spr(un.x, groundY, s * pop, un.dir, un.side, un.walk, un.moving, un.atkT, un.hurt, TNOW + un.bob, 0, 0));
       var bw = 13 * s + 6, top = groundY - SPR_H[un.type] * s - 7, hpf = clamp(un.hp / un.hpMax, 0, 1);
       ctx.fillStyle = '#0008'; ctx.fillRect(un.x - bw / 2 - 1, top - 1, bw + 2, 5);
       ctx.fillStyle = un.side === 'L' ? (hpf > 0.4 ? '#7fe08a' : '#ffce54') : (hpf > 0.4 ? '#ff7a6b' : '#ffb35c');
@@ -943,6 +950,13 @@
   function shiftRed(hex) { return hex; }
 
   var FRAME_DT = 0.016;
+  // Tuỳ chọn vẽ đất/lâu đài dùng lại mỗi khung. cache:true ⇒ castle-art nướng phần tĩnh của
+  // lâu đài ra canvas phụ, chỉ vẽ lại khi gạch đổi (V2 trong wiki docs/castle-render-performance.md).
+  var GO = { forts: [] }, FO = { cache: true };
+  function drawFortOf(c, theme, team, night) {
+    FO.theme = theme; FO.team = team; FO.bw = brickW; FO.bh = brickH; FO.groundY = groundY; FO.t = TNOW; FO.night = night; FO.k = DPR * VS;
+    ART.drawFort(ctx, c, FO);
+  }
   function render() {
     ctx.save();
     var arena = (S && S.arena) || 'meadow', night = ART && ART.ARENA[arena] && ART.ARENA[arena].night;
@@ -952,16 +966,16 @@
     if (S && S.shake > 0.3) ctx.translate(Math.sin(TNOW * 53) * S.shake * 0.75, Math.cos(TNOW * 41) * S.shake * 0.75);
     ctx.translate(VX, VY); ctx.scale(VS, VS);
     ART.setup(brickW, brickH, DPR * VS);
-    ART.drawGround(ctx, arena, { x0: -VX / VS - 60, x1: (SW - VX) / VS + 60, groundY: groundY, UG: UG, bw: brickW,
-      forts: S && S.left ? [S.left, S.right] : [] });
+    GO.x0 = -VX / VS - 60; GO.x1 = (SW - VX) / VS + 60; GO.groundY = groundY; GO.UG = UG; GO.bw = brickW;
+    GO.forts.length = 0; if (S && S.left) GO.forts.push(S.left, S.right);
+    ART.drawGround(ctx, arena, GO);
 
     if (S) {
       if (S.field) drawTunnels();
-      var fo = function (c, theme, team) { ART.drawFort(ctx, c, { theme: theme, team: team, bw: brickW, bh: brickH, groundY: groundY, t: TNOW, night: night }); };
-      fo(S.left, S.themeL || 'default', 'L');
-      fo(S.right, S.themeR || 'default', 'R');
-      if (S.outL) { fo(S.outL, S.themeL || 'default', 'L'); fo(S.outR, S.themeR || 'default', 'R'); }
-      if (S.field) S.guards.forEach(drawGuard);
+      drawFortOf(S.left, S.themeL || 'default', 'L', night);
+      drawFortOf(S.right, S.themeR || 'default', 'R', night);
+      if (S.outL) { drawFortOf(S.outL, S.themeL || 'default', 'L', night); drawFortOf(S.outR, S.themeR || 'default', 'R', night); }
+      if (S.field) for (var gi = 0; gi < S.guards.length; gi++) drawGuard(S.guards[gi]);
       // đại bác trên giàn gỗ (nòng người chơi bám theo tay ngắm / phát gần nhất)
       var pAng = S.aim ? Math.atan2(S.aim.y - S.cannonP.y, S.aim.x - S.cannonP.x) : (S.aimAngle != null ? S.aimAngle : -0.85);
       ART.drawCannon(ctx, S.cannonP, { team: 'L', angle: pAng, cdFrac: S.cannonCd > 0 ? clamp(S.cannonCd / (S.online ? CANNON_CD : cannonCd('L')), 0, 1) : 0,
@@ -971,47 +985,61 @@
       if (S.bigL > 0) { ctx.font = '900 11px -apple-system,sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd24a'; ctx.strokeStyle = '#1d1626'; ctx.lineWidth = 3;
         ctx.strokeText('💣x' + S.bigL, S.cannonP.x, S.cannonP.y - 22); ctx.fillText('💣x' + S.bigL, S.cannonP.x, S.cannonP.y - 22); }
       if (S.balloon) drawBalloon(S.balloon);
-      S.dead.forEach(function (d) {
-        CastleSprites.draw(ctx, d.type, { x: d.x, y: d.y != null ? d.y : groundY, s: d.s, dir: d.dir, team: d.side, walk: 0, moving: false, atk: 9, dead: d.t, t: TNOW });
-      });
-      S.units.forEach(function (u) { if (!u.ug) drawUnit(u); });
+      for (var di = 0; di < S.dead.length; di++) {
+        var d = S.dead[di];
+        CastleSprites.draw(ctx, d.type, spr(d.x, d.y != null ? d.y : groundY, d.s, d.dir, d.side, 0, false, 9, 0, TNOW, d.t, 0));
+      }
+      for (var ui = 0; ui < S.units.length; ui++) if (!S.units[ui].ug) drawUnit(S.units[ui]);
       if (S.aim && S.running && !S.over) drawAimPreview();
       // arrows
       ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 2.5;
-      S.arrows.forEach(function (ar) { var a = Math.atan2(ar.vy, ar.vx); ctx.save(); ctx.translate(ar.x, ar.y); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(6, 0); ctx.stroke(); ctx.fillStyle = '#3a2a1a'; ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(2, -3); ctx.lineTo(2, 3); ctx.fill(); ctx.restore(); });
-      S.balls.forEach(drawBall);
+      for (var ai = 0; ai < S.arrows.length; ai++) {
+        var ar = S.arrows[ai];
+        ctx.save(); ctx.translate(ar.x, ar.y); ctx.rotate(Math.atan2(ar.vy, ar.vx)); ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(6, 0); ctx.stroke();
+        ctx.fillStyle = '#3a2a1a'; ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(2, -3); ctx.lineTo(2, 3); ctx.fill(); ctx.restore();
+      }
+      for (var bi = 0; bi < S.balls.length; bi++) drawBall(S.balls[bi]);
       // vòng sóng nổ
-      if (S.rings) S.rings.forEach(function (r) {
-        var k = 1 - r.life / r.max; ctx.globalAlpha = (1 - k) * 0.8; ctx.strokeStyle = '#fff3c4'; ctx.lineWidth = 3 * (1 - k) + 1;
+      if (S.rings) for (var ri = 0; ri < S.rings.length; ri++) {
+        var r = S.rings[ri], k = 1 - r.life / r.max; ctx.globalAlpha = (1 - k) * 0.8; ctx.strokeStyle = '#fff3c4'; ctx.lineWidth = 3 * (1 - k) + 1;
         ctx.beginPath(); ctx.arc(r.x, r.y, r.r + (r.R - r.r) * k, 0, 6.29); ctx.stroke();
-      });
+      }
       ctx.globalAlpha = 1;
       // particles: mảnh gạch xoay có viền, bụi/khói là ô vuông mờ
-      S.parts.forEach(function (p) {
+      for (var pi = 0; pi < S.parts.length; pi++) {
+        var p = S.parts[pi];
         ctx.globalAlpha = clamp(p.life * 2, 0, 1); ctx.fillStyle = p.col;
         if (p.rot != null) {
           ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
           if (p.chunk) { ctx.fillStyle = '#1d1626'; ctx.fillRect(-p.s / 2 - 1, -p.s * 0.35 - 1, p.s + 2, p.s * 0.7 + 2); ctx.fillStyle = p.col; }
           ctx.fillRect(-p.s / 2, -p.s * 0.35, p.s, p.s * 0.7); ctx.restore();
         } else ctx.fillRect(p.x, p.y, p.s, p.s);
-      });
+      }
       ctx.globalAlpha = 1;
       ART.stepFx(ctx, FRAME_DT, groundY);
       // floats
-      S.floats.forEach(function (f) {
-        ctx.globalAlpha = clamp(f.life, 0, 1); ctx.font = '900 17px -apple-system,sans-serif'; ctx.textAlign = 'center';
-        ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(29,22,38,.75)'; ctx.strokeText(f.txt, f.x, f.y); ctx.fillStyle = f.col; ctx.fillText(f.txt, f.x, f.y);
-      });
+      if (S.floats.length) { ctx.font = '900 17px -apple-system,sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3.5; }
+      for (var fi = 0; fi < S.floats.length; fi++) {
+        var f = S.floats[fi];
+        ctx.globalAlpha = clamp(f.life, 0, 1);
+        ctx.strokeStyle = 'rgba(29,22,38,.75)'; ctx.strokeText(f.txt, f.x, f.y); ctx.fillStyle = f.col; ctx.fillText(f.txt, f.x, f.y);
+      }
       ctx.globalAlpha = 1;
     }
     ctx.restore();
     ART.drawAmbient(ctx, arena, SW, SH, TNOW);
     drawHudText();
   }
+  var GLOW = {}, LAMP = null;
+  function glowOf(r) {
+    var key = Math.round(r * 4);
+    if (!GLOW[key]) { var g = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 2.2); g.addColorStop(0, 'rgba(255,170,60,.55)'); g.addColorStop(1, 'rgba(255,120,40,0)'); GLOW[key] = g; }
+    return GLOW[key];
+  }
   // Đạn: sắt có điểm sáng; đạn lớn rực cam; bom phá có ngòi cháy; bom của pháo thủ tím.
   function drawBall(b) {
     var isBomb = b.kind === 'bomb' || b.ammo === 'bomb';
-    if (b.big) { var gl = ctx.createRadialGradient(b.x, b.y, b.r * 0.5, b.x, b.y, b.r * 2.2); gl.addColorStop(0, 'rgba(255,170,60,.55)'); gl.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 2.2, 0, 6.29); ctx.fill(); }
+    if (b.big) { ctx.save(); ctx.translate(b.x, b.y); ctx.fillStyle = glowOf(b.r); ctx.beginPath(); ctx.arc(0, 0, b.r * 2.2, 0, 6.29); ctx.fill(); ctx.restore(); }
     ctx.fillStyle = '#1d1626'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 1.2, 0, 6.29); ctx.fill();
     ctx.fillStyle = b.kind === 'bomb' ? '#33204d' : b.big ? '#5a2a1a' : '#2b2b33'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.29); ctx.fill();
     ctx.fillStyle = b.kind === 'bomb' ? '#7a52a8' : b.big ? '#ff9a4a' : '#6a6a7a'; ctx.beginPath(); ctx.arc(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.35, 0, 6.29); ctx.fill();
@@ -1048,11 +1076,10 @@
       var floor = laneY(un.lane) + th / 2 - 1;
       var fy = un.ph === 'dig' ? groundY + (floor - groundY) * un.depth : floor;
       // đèn pin trước mặt
-      var lg = ctx.createRadialGradient(un.x + un.dir * 10, fy - 7, 1, un.x + un.dir * 10, fy - 7, 22);
-      lg.addColorStop(0, 'rgba(255,230,150,.45)'); lg.addColorStop(1, 'rgba(255,230,150,0)');
-      ctx.fillStyle = lg; ctx.fillRect(un.x - 30, fy - 30, 60, 34);
-      if (window.CastleSprites) CastleSprites.draw(ctx, 'sapper', { x: un.x, y: fy, s: (th - 2) / 30, dir: un.dir, team: un.side,
-        walk: un.walk, moving: un.ph === 'tunnel', atk: un.ph === 'tunnel' ? 9 : un.atkT, hurt: un.hurt, lean: un.ph === 'tunnel' ? 0.45 : 0, t: TNOW + un.bob });
+      if (!LAMP) { LAMP = ctx.createRadialGradient(0, 0, 1, 0, 0, 22); LAMP.addColorStop(0, 'rgba(255,230,150,.45)'); LAMP.addColorStop(1, 'rgba(255,230,150,0)'); }
+      ctx.save(); ctx.translate(un.x + un.dir * 10, fy - 7); ctx.fillStyle = LAMP; ctx.fillRect(-30 - un.dir * 10, -23, 60, 34); ctx.restore();
+      if (window.CastleSprites) CastleSprites.draw(ctx, 'sapper', spr(un.x, fy, (th - 2) / 30, un.dir, un.side, un.walk, un.ph === 'tunnel',
+        un.ph === 'tunnel' ? 9 : un.atkT, un.hurt, TNOW + un.bob, 0, un.ph === 'tunnel' ? 0.45 : 0));
       if (un.ph === 'plant') {   // bộc phá đang cháy ngòi
         var bl = (TNOW * 10 | 0) % 2 === 0;
         ctx.fillStyle = '#c0392b'; ctx.fillRect(un.x + un.dir * 6 - 3, fy - 8, 6, 8);
@@ -1063,8 +1090,7 @@
   function drawGuard(g) {
     if (!g.alive || !window.CastleSprites) return;
     var pop = g.born < 0.3 ? 0.5 + 0.5 * (g.born / 0.3) : 1;
-    CastleSprites.draw(ctx, 'archer', { x: g.x, y: g.y, s: GUARD_S * pop, dir: g.dir, team: g.side, walk: 0, moving: false,
-      atk: g.atkT, hurt: g.hurt, t: TNOW + g.ci * 0.7 });
+    CastleSprites.draw(ctx, 'archer', spr(g.x, g.y, GUARD_S * pop, g.dir, g.side, 0, false, g.atkT, g.hurt, TNOW + g.ci * 0.7, 0, 0));
     if (g.hp < g.hpMax) {
       var bw = 16, top = g.y - 36 * GUARD_S, f = clamp(g.hp / g.hpMax, 0, 1);
       ctx.fillStyle = '#0008'; ctx.fillRect(g.x - bw / 2 - 1, top - 1, bw + 2, 4);
@@ -1121,14 +1147,26 @@
   var hpPEl = document.getElementById('hpP'), hpEEl = document.getElementById('hpE'),
     timerEl = document.getElementById('timer'), energyEl = document.querySelector('#energy>i'),
     energyNumEl = document.getElementById('energyNum');
+  // Chỉ ghi DOM khi giá trị hiển thị đổi — trước đây ghi 5 thuộc tính + 7 classList mỗi khung
+  // ⇒ trình duyệt tính lại style mỗi khung (wiki docs/castle-render-performance.md, V5).
+  var HUD = { hpL: -1, hpR: -1, tm: -1, warn: null, en: -1, enN: -1 };
   function syncHUD() {
-    hpPEl.style.width = (clamp(S.hpL, 0, 1) * 100).toFixed(1) + '%';
-    hpEEl.style.width = (clamp(S.hpR, 0, 1) * 100).toFixed(1) + '%';
-    var ss = Math.ceil(S.time); timerEl.textContent = (S.overtime ? 'HP ' : '') + Math.floor(ss / 60) + ':' + (ss % 60 < 10 ? '0' : '') + (ss % 60);
-    timerEl.classList.toggle('warn', S.time <= 10);
-    energyEl.style.width = (S.energy / ENERGY_MAX * 100) + '%';
-    energyNumEl.textContent = Math.floor(S.energy) + ' / ' + ENERGY_MAX;
-    for (var k in S.cardEls) { var t = UNIT_TYPES[k]; S.cardEls[k].classList.toggle('disabled', S.energy < t.cost); }
+    var q = Math.round(clamp(S.hpL, 0, 1) * 1000);
+    if (q !== HUD.hpL) { HUD.hpL = q; hpPEl.style.width = (q / 10) + '%'; }
+    q = Math.round(clamp(S.hpR, 0, 1) * 1000);
+    if (q !== HUD.hpR) { HUD.hpR = q; hpEEl.style.width = (q / 10) + '%'; }
+    var ss = Math.ceil(S.time); q = ss * 2 + (S.overtime ? 1 : 0);
+    if (q !== HUD.tm) { HUD.tm = q; timerEl.textContent = (S.overtime ? 'HP ' : '') + Math.floor(ss / 60) + ':' + (ss % 60 < 10 ? '0' : '') + (ss % 60); }
+    var warn = S.time <= 10;
+    if (warn !== HUD.warn) { HUD.warn = warn; timerEl.classList.toggle('warn', warn); }
+    q = Math.round(S.energy / ENERGY_MAX * 1000);
+    if (q !== HUD.en) { HUD.en = q; energyEl.style.width = (q / 10) + '%'; }
+    q = Math.floor(S.energy);
+    if (q !== HUD.enN) { HUD.enN = q; energyNumEl.textContent = q + ' / ' + ENERGY_MAX; }
+    for (var k in S.cardEls) {
+      var el = S.cardEls[k], ready = S.energy >= UNIT_TYPES[k].cost;
+      if (el._ready !== ready) { el._ready = ready; el.classList.toggle('disabled', !ready); }
+    }
   }
 
 
@@ -1417,21 +1455,34 @@
   function endNetNote(t) { document.getElementById('endLevel').textContent = t; document.getElementById('againBtn').disabled = true; }
 
   // ---------- loop ----------
-  var last = 0, acc = 0;
+  // Logic đi từng bước ≤ 1/60s; khung dài (máy giật, tab vừa thức) được chạy bù bằng nhiều
+  // bước nhỏ. Trước đây kẹp dt 0,05s ⇒ một khung 360ms chỉ cho thế giới đi 50ms: trận chạy
+  // chậm lại đúng lúc giật. Tổng mỗi khung kẹp 0,25s như template canvas.ts (V3 trong wiki).
+  var last = 0, STEP_MAX = 1 / 60, FRAME_MAX = 0.25, cardT = 1;
   function frame(now) {
     if (!last) last = now;
-    var dt = (now - last) / 1000; last = now; if (dt > 0.05) dt = 0.05;
-    TNOW += dt; FRAME_DT = dt;
+    var dt = (now - last) / 1000; last = now; if (dt > FRAME_MAX) dt = FRAME_MAX; else if (dt < 0) dt = 0;
+    TNOW += dt; FRAME_DT = Math.min(dt, 0.05);
     if (S && S.intro > 0) S.intro -= dt;
-    if (S && S.online) { updateOnline(dt); syncHUD(); }
-    else if (S && S.running && !S.over) { update(dt); syncHUD(); }
+    if (S && S.online) { updateOnline(Math.min(dt, 0.05)); syncHUD(); }   // online: server là chân lý, client chỉ nội suy
+    else if (S && S.running && !S.over) {
+      for (var rem = dt; rem > 1e-6 && S.running && !S.over; rem -= STEP_MAX) update(rem < STEP_MAX ? rem : STEP_MAX);
+      syncHUD();
+    }
     if (NET && matchOv.classList.contains('show')) {
       NET.searchT += dt;
       var sec = NET.searchT | 0;
       document.getElementById('matchTime').textContent = Math.floor(sec / 60) + ':' + (sec % 60 < 10 ? '0' : '') + (sec % 60);
     }
-    if (S && S.cardEls && window.CastleSprites) for (var ck in S.cardEls) {
-      var ce = S.cardEls[ck]; if (ce._spr) CastleSprites.drawCard(ce._spr, ck, 'L', TNOW, !ce.classList.contains('disabled'));
+    // Thẻ bài: lính trên thẻ chạy 20 khung/s là đủ; thẻ đang xám (thiếu năng lượng) vẽ một lần
+    // rồi đứng yên — CSS filter grayscale của nó khỏi phải lọc lại mỗi khung (V5).
+    if (S && S.cardEls && window.CastleSprites && (cardT += dt) >= 0.05) {
+      cardT = 0;
+      for (var ck in S.cardEls) {
+        var ce = S.cardEls[ck]; if (!ce._spr) continue;
+        var rdy = ce._ready !== false;
+        if (rdy || ce._drawn !== false) { CastleSprites.drawCard(ce._spr, ck, 'L', TNOW, rdy); ce._drawn = rdy; }
+      }
     }
     if (hintTmr > 0) { hintTmr -= dt; if (hintTmr <= 0) hintEl.style.opacity = '0'; }
     render();
