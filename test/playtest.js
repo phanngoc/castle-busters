@@ -5,6 +5,7 @@
    G3 CHƠI   : bấm CHƠI → trận chạy; chạm thẻ → lính ra + trừ năng lượng; kéo phía địch → đạn bay.
    G4 LUẬT   : trận giả lập (bot cố định vs AI) luôn kết thúc với thắng/thua, không có hòa.
    G5 ĐỘ KHÓ : bot chạy màn 1..20, in tỉ lệ thắng; đường cong phải giảm dần (không bậc thang).
+   G7 HIỆU NĂNG: 6v6 giao tranh — không ctx.filter, lâu đài từ cache, ≤ 1500 lệnh vẽ/khung.
 
    Chạy: node test/playtest.js [url]   (GAMES=N đổi số trận / màn, mặc định 12)
 */
@@ -233,6 +234,43 @@ const MOCK = `(function () {
     if (STRICT) gate('tỉ lệ thắng giảm dần từ màn 1 → 20', ok,
       `đầu ${Math.round(first * 100)}% → cuối ${Math.round(last * 100)}%, đoạn tăng ngược ${ups}, phẳng sau màn 10: ${flat10}`);
     else console.log(`  (LEGACY) đầu ${Math.round(first * 100)}% → cuối ${Math.round(last * 100)}%, phẳng sau màn 10: ${flat10}`);
+
+    // G7 trước G6 vì G6 thay platform giả. Luật hiệu năng: build.md mục 6 + 10, wiki ch_arcade
+    // docs/castle-render-performance.md (ctx.filter khi trúng đòn từng làm giao tranh 8v8 tụt p95 85ms/khung).
+    console.log('\n── G7: HIỆU NĂNG RENDER (6v6 đang giao tranh) ' + '─'.repeat(6));
+    const perf = await cdp.evaluate(`new Promise((done) => {
+      document.getElementById('endOv').classList.remove('show');
+      __cb.setLevel(8); __cb.newGame('campaign'); var S = __cb.S; S.intro = 0;
+      var proto = CanvasRenderingContext2D.prototype, fd = Object.getOwnPropertyDescriptor(proto, 'filter'), filterSets = 0, hurtSeen = 0;
+      if (fd && fd.set) Object.defineProperty(proto, 'filter', { configurable: true, get: fd.get,
+        set: function (v) { if (v && v !== 'none') filterSets++; fd.set.call(this, v); } });
+      var g = document.getElementById('game').getContext('2d'), FN = ['fill', 'stroke', 'fillRect', 'strokeRect', 'drawImage', 'fillText', 'strokeText'];
+      var calls = 0, on = false, frames = 0;
+      FN.forEach(function (f) { var o = g[f]; g[f] = function () { if (on) calls++; return o.apply(this, arguments); }; });
+      var keep = setInterval(function () {
+        S.time = 50; S.energy = 10;
+        ['L', 'R'].forEach(function (side) {
+          var n = S.units.filter(function (u) { return u.side === side; }).length;
+          for (; n < 6; n++) __cb.spawn(side, ['knight', 'archer', 'giant'][n % 3]);
+        });
+        S.units.forEach(function (u) { u.hp = u.hpMax = 999; if (Math.random() < 0.3) u.hurt = 1; if (u.hurt > 0.05) hurtSeen++; });
+      }, 100);
+      function tick() { if (on) frames++; if (frames < 1e6) requestAnimationFrame(tick); }
+      requestAnimationFrame(tick);
+      setTimeout(function () { on = true; }, 2000);
+      setTimeout(function () {
+        on = false; frames = 1e6 + frames; clearInterval(keep);
+        FN.forEach(function (f) { delete g[f]; });
+        if (fd) Object.defineProperty(proto, 'filter', fd);
+        var n = frames - 1e6, cached = !!(S.left && S.left._fc && S.left._fc.w > 0);
+        S.units.length = 0; S.running = false;
+        done({ filterSets: filterSets, hurtSeen: hurtSeen, frames: n, perFrame: n ? Math.round(calls / n) : 0, cached: cached });
+      }, 4500);
+    })`);
+    gate('lính trúng đòn không dùng ctx.filter', perf.filterSets === 0 && perf.hurtSeen > 0,
+      perf.filterSets + ' lần đặt filter, ' + perf.hurtSeen + ' lượt lính đang nháy');
+    gate('lâu đài vẽ từ canvas nướng sẵn (lớp tĩnh)', perf.cached, perf.cached ? 'có cache' : 'không thấy cache');
+    gate('≤ 1500 lệnh vẽ/khung khi 6v6 giao tranh', perf.frames > 0 && perf.perFrame <= 1500, perf.perFrame + ' lệnh/khung · ' + perf.frames + ' khung');
 
     console.log('\n── G6: TIẾN TRÌNH + CỬA HÀNG (mock platform) ' + '─'.repeat(6));
     const on = await cdp.evaluate(MOCK);

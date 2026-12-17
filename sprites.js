@@ -265,7 +265,7 @@
     ctx.translate(o.x, o.y);
     // bóng đổ (không lật, không ngã)
     if (dead < 0.6) {
-      ctx.fillStyle = 'rgba(0,0,0,' + (0.2 * (1 - dead)) + ')';
+      ctx.fillStyle = dead ? 'rgba(0,0,0,' + (0.2 * (1 - dead)) + ')' : 'rgba(0,0,0,0.2)';
       ctx.beginPath(); ctx.ellipse(0, 1.5, 11 * s * (type === 'rusher' ? 1.6 : type === 'giant' ? 1.4 : 1), 3.4 * s, 0, 0, 6.2832); ctx.fill();
     }
     if (dead > 0) { ctx.globalAlpha *= clamp(1.2 - dead * 1.2, 0, 1); ctx.rotate(-o.dir * ease(clamp(dead * 1.6, 0, 1)) * 1.45); }
@@ -274,9 +274,33 @@
     if (hurt > 0) ctx.translate(-o.dir * hurt * 2.2, 0);
     if (o.lean) ctx.rotate((o.dir < 0 ? -1 : 1) * o.lean);   // khom người (bò trong hầm)
     ctx.scale(s * (o.dir < 0 ? -1 : 1), s);
-    if (hurt > 0.05 && 'filter' in ctx) ctx.filter = 'brightness(' + (1 + hurt * 1.6).toFixed(2) + ')';
-    rig(ctx, o, tm);
+    if (hurt > 0.05) flashed(ctx, rig, o, tm, hurt); else rig(ctx, o, tm);
     ctx.restore();
+  }
+
+  // Nháy sáng khi trúng đòn — tương đương brightness(1 + 1.6·hurt) cũ (màu × hệ số, mực đen vẫn
+  // đen) nhưng KHÔNG dùng ctx.filter: trên Chrome filter đẩy từng nét vẽ qua bộ lọc riêng, giao
+  // tranh 8v8 từng tụt khung p95 85ms, 18 lính cùng nháy còn 3fps (wiki ch_arcade
+  // docs/castle-render-performance.md). Cách làm: vẽ lính vào MỘT canvas nháp dùng lại (cùng phép
+  // biến đổi, cùng phần lẻ pixel), dán về canvas chính, rồi dán thêm 1–2 lần chế độ 'lighter'
+  // (cộng màu) với độ mờ = phần sáng thêm.
+  var FL = null, FLC = null, FL_N = 0;
+  function flashed(ctx, rig, o, tm, hurt) {
+    var m = ctx.getTransform(), k = Math.sqrt(m.a * m.a + m.b * m.b);
+    // khung vuông quanh điểm (0,-20) của rig, nửa cạnh 40 đơn vị (giant + vũ khí vẫn lọt)
+    var H = Math.ceil(40 * k) + 2, N = 2 * H;
+    var ox = Math.floor(m.c * -20 + m.e) - H, oy = Math.floor(m.d * -20 + m.f) - H;
+    if (!FL) { FL = document.createElement('canvas'); FLC = FL.getContext('2d'); }
+    if (N > FL_N) { FL_N = N; FL.width = FL.height = N; }
+    FLC.setTransform(1, 0, 0, 1, 0, 0); FLC.globalCompositeOperation = 'source-over'; FLC.globalAlpha = 1;
+    FLC.clearRect(0, 0, N, N);
+    FLC.setTransform(m.a, m.b, m.c, m.d, m.e - ox, m.f - oy);
+    rig(FLC, o, tm);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);          // caller đang trong save()/restore(): trả lại transform/alpha/composite
+    ctx.drawImage(FL, 0, 0, N, N, ox, oy, N, N);
+    var ga = ctx.globalAlpha, extra = hurt * 1.6;
+    ctx.globalCompositeOperation = 'lighter';
+    for (; extra > 0.02; extra -= 1) { ctx.globalAlpha = ga * Math.min(1, extra); ctx.drawImage(FL, 0, 0, N, N, ox, oy, N, N); }
   }
 
   // Thẻ bài: lính đứng tại chỗ bước nhịp, cứ ~2,4s vung một đòn. Vẽ vào canvas nhỏ.
