@@ -55,8 +55,39 @@
     return result === 'lose' ? Math.floor(score * R.LOSS_DAILY_FACTOR) : score;
   };
 
-  // Độ khó trơn 1→20 (trước đây kẹp ở màn 10 ⇒ 10–20 như nhau).
+  // Độ khó nền trơn 1→20 (trước đây kẹp ở màn 10 ⇒ 10–20 như nhau).
   R.skill = function (level) { return Math.min(1, Math.max(0, (level - 1) / 19)); };
+
+  // ---- Độ khó v2 (31/12/2026) — đo bằng test/difficulty.js ----
+  // AI khó hơn nhờ CHƠI GIỎI hơn (bắn đều tay, ngắm chuẩn, ra quân sát năng lượng); không thêm
+  // năng lượng, không thêm máu, và không bao giờ bắn nhanh hơn hồi đại bác của người chơi (0.9s).
+  // Nhịp răng cưa: màn cuối mỗi đấu trường là màn TRÙM, màn đầu vùng mới chùng xuống một nhịp.
+  R.DIFF = { base: 0.12, top: 1.0, curve: 0.7, boss: 0.10, rest: 0.04, formStep: 0.07, formMin: -4, formMax: 3, bigWin: 0.7 };
+  // Đấu Chuẩn: AI như nhau cho MỌI người chơi (không theo màn, không theo phong độ) để điểm bảng so được.
+  R.STANDARD_AI = { skill: 0.85, deck: ['knight', 'archer', 'bomber', 'giant', 'sapper'] };
+  R.isBoss = function (level) { return level === R.arenaFor(level).to; };
+  // Phong độ (form): thắng áp đảo ⇒ địch mạnh lên một nấc; thua ⇒ nhẹ tay một nấc.
+  R.nextForm = function (form, result, hpL) {
+    var D = R.DIFF, f = Math.max(D.formMin, Math.min(D.formMax, Math.round(Number(form) || 0)));
+    if (result === 'win') return f < 0 || hpL >= D.bigWin ? Math.min(D.formMax, f + 1) : f;
+    return f > 0 ? 0 : Math.max(D.formMin, f - 1);       // đang bị đẩy cao mà thua: về mức chuẩn ngay
+  };
+  R.campaignSkill = function (level, form) {
+    var D = R.DIFF, a = R.arenaFor(level), k = D.base + (D.top - D.base) * Math.pow(R.skill(level), D.curve);
+    if (level === a.to) k += D.boss; else if (level === a.from && level > 1) k -= D.rest;
+    return Math.max(0, Math.min(1.25, k + (Number(form) || 0) * D.formStep));
+  };
+  // Tay nghề → thông số AI. k ≤ 1 trùng công thức cũ; k > 1 (trùm, phong độ cao) nhích tiếp tới sàn.
+  R.aiTuning = function (k) {
+    function at(v, slope, floor) { return Math.max(floor, v - slope * k); }
+    return {
+      deploy: [at(4.2, 3.2, 0.7), at(6.0, 4.4, 1.1)],
+      fire: [at(4.5, 3.5, 0.95), at(6.5, 5.2, 1.1)],    // sàn 0.95 > hồi đạn tròn 0.9
+      scatter: at(2.4, 2.15, 0.2),                      // × bề rộng gạch
+      plan: Math.max(0, Math.min(1, k * 1.1 - 0.1)),    // tỉ lệ biết để dành cho quân mạnh
+      outpost: at(0.4, 0.25, 0.1)                       // tỉ lệ phí đạn vào tiền đồn
+    };
+  };
 
   // Khắc chế: lính của người chơi → lính AI nên ra.
   R.COUNTER = { rusher: 'knight', knight: 'archer', archer: 'rusher', bomber: 'rusher', giant: 'archer' };
@@ -64,13 +95,19 @@
   // AI chọn lính. threat = loại lính người chơi gần lâu đài AI nhất (hoặc null).
   // Xác suất khắc chế tăng theo skill; còn lại chọn ngẫu nhiên trong số đủ tiền.
   // Trả về { pick } hoặc { wait: true } (để dành năng lượng cho lính khắc chế).
-  R.aiPick = function (opts, energy, threat, skill, costs, rnd) {
+  // plan = xác suất chọn quân TRƯỚC rồi mới để dành năng lượng (trả { wait, want }), thay vì
+  // vớ quân nào đang đủ tiền — kiểu cũ làm AI xả quân rẻ, gần như không bao giờ ra Khổng lồ.
+  R.aiPick = function (opts, energy, threat, skill, costs, rnd, plan) {
     rnd = rnd || Math.random;
     var counter = threat ? R.COUNTER[threat] : null;
     if (counter && opts.indexOf(counter) < 0) counter = null;   // đội hình AI không có quân khắc chế
     if (counter && rnd() < 0.25 + 0.7 * skill) {
       if (costs[counter] <= energy) return { pick: counter };
-      if (rnd() < skill) return { wait: true };
+      if (rnd() < skill) return plan ? { wait: true, want: counter } : { wait: true };
+    }
+    if (plan && opts.length && rnd() < plan) {
+      var w = opts[Math.floor(rnd() * opts.length)];
+      return costs[w] <= energy ? { pick: w } : { wait: true, want: w };
     }
     var aff = opts.filter(function (k) { return costs[k] <= energy; });
     if (!aff.length) return { wait: true };
@@ -133,19 +170,24 @@
 
   // ---- Đấu trường (04/12/2026): mỗi 4 màn một vùng đất — chất liệu lâu đài địch, phông nền,
   // đội hình AI. Chỉ đổi NHÌN + bộ quân AI; số gạch/hitbox giữ nguyên. Online luôn 'meadow'.
-  // Đội hình AI chỉnh bằng bot playtest (mang Khổng lồ từ màn 3): bot thắng ~100% → 88% → 66% → 42% → 18%
-  // theo đấu trường. Bộ 4 quân có Khổng lồ + Kiếm sĩ mạnh hơn bộ 5 quân rẻ (AI chọn ngẫu nhiên ⇒ spam quân yếu).
+  // Độ khó theo màn đo bằng test/difficulty.js (README mục Độ khó). Bộ 4 quân có Khổng lồ + Kiếm sĩ mạnh hơn bộ 5 quân rẻ (AI chọn ngẫu nhiên ⇒ spam quân yếu).
   R.ARENAS = [
     { id: 'meadow',  name: 'Đồng Cỏ',     from: 1,  to: 4,  theme: 'default',   ai: ['rusher', 'knight', 'archer', 'bomber'] },
     { id: 'desert',  name: 'Sa Mạc Đỏ',   from: 5,  to: 8,  theme: 'sandstone', ai: ['knight', 'archer', 'bomber', 'giant'] },
     { id: 'snow',    name: 'Băng Nguyên', from: 9,  to: 12, theme: 'ice',       ai: ['knight', 'archer', 'giant', 'sapper'] },
     { id: 'bamboo',  name: 'Rừng Tre',    from: 13, to: 16, theme: 'bamboo',    ai: ['rusher', 'knight', 'giant', 'sapper'] },
-    { id: 'volcano', name: 'Núi Lửa',     from: 17, to: 20, theme: 'obsidian',  ai: ['rusher', 'knight', 'archer', 'bomber', 'giant', 'sapper'] }
+    { id: 'volcano', name: 'Núi Lửa',     from: 17, to: 20, theme: 'obsidian',  ai: ['knight', 'bomber', 'giant', 'sapper'] }
   ];
   R.arenaFor = function (level) {
     var lv = Math.max(1, Math.min(20, Number(level) || 1));
     for (var i = 0; i < R.ARENAS.length; i++) if (lv <= R.ARENAS[i].to) return R.ARENAS[i];
     return R.ARENAS[R.ARENAS.length - 1];
+  };
+  // Đội hình AI theo màn: người chơi mở Khổng lồ ở màn 3 thì địch cũng có từ màn 3, nếu không
+  // màn 3–4 dễ hơn hẳn màn 2 (bot mới chơi: 45% → 97%).
+  R.aiDeck = function (level) {
+    var a = R.arenaFor(level);
+    return a.id === 'meadow' && level >= R.UNIT_UNLOCK.giant ? ['knight', 'archer', 'bomber', 'giant'] : a.ai.slice();
   };
   R.arenaIndex = function (level) { return R.ARENAS.indexOf(R.arenaFor(level)); };
 

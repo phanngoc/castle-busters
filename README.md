@@ -26,7 +26,15 @@ mở quân theo cấp đấu trường, lâu đài nhiều chủ đề, hiệu �
   (nổ ×1.6), ⚡ +4 năng lượng, hoặc 🧱 sửa 3 gạch. AI cũng tranh quà, càng lên màn cao càng hay tranh. Không xuất hiện trong hiệp phụ.
 - Online 1v1 giữ luật cổ điển (5 quân, đạn tròn, không có khinh khí cầu); chỉ đổi phần nhìn.
 
-Cân bằng (bot `test/playtest.js` mang Khổng lồ từ màn 3): tỉ lệ thắng giảm dần theo đấu trường, khoảng 100% → 88% → 66% → 42% → 18%.
+### Độ khó (v2, 31/12/2026)
+AI khó hơn nhờ chơi giỏi hơn, không thêm năng lượng/máu và không bắn nhanh hơn hồi đại bác của người chơi:
+- `R.campaignSkill(màn, phong độ)`: nền 0.12 → 1.0 (cong 0.7), màn cuối mỗi đấu trường là 👑 trùm (+0.10), màn đầu vùng mới −0.04.
+- Phong độ −4..+3 (`R.nextForm`): thắng mà lâu đài còn ≥ 70% ⇒ +1; thua ⇒ −1. Mỗi nấc 0.07 tay nghề, màn kết nói rõ.
+- `R.aiTuning`: nhịp bắn/ra quân, độ lệch ngắm, và xác suất để dành năng lượng cho quân mạnh (trước đây AI chỉ xả quân rẻ).
+- Đấu Chuẩn: AI cố định `R.STANDARD_AI` cho mọi người chơi, để điểm bảng so được.
+
+Đo: `node test/difficulty.js` (4 trình độ bot × 20 màn + cả chiến dịch, ~30 giây); so bản khác bằng `ROOT=<thư mục>`.
+Mục tiêu: người chơi trung bình ~100% ở màn 1–2, ~70% ở màn 8–12, 25–45% ở màn 20 khi phong độ 0, và qua màn 20 sau 2–4 lần thử.
 Ba loại đạn ngang nhau trong nhiễu ±4/30 trận, nên chúng là lựa chọn lối chơi chứ không phải nâng cấp sức mạnh.
 
 ## Hình: `castle-art.js`
