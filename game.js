@@ -40,6 +40,7 @@
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   var LEVEL = clamp(parseInt(lsGet('cb_level', '1'), 10) || 1, 1, 20);
   var BEST = parseInt(lsGet('cb_best', '0'), 10) || 0;
+  var FORM = parseInt(lsGet('cb_form', '0'), 10) || 0;      // phong độ −4..+3 (rules.js nextForm)
 
   // Platform trả save về sau khi khởi động. Lấy giá trị TỐT HƠN giữa local và
   // remote, không ghi đè mù — người chơi offline một lúc rồi mới online lại
@@ -579,7 +580,7 @@
 
   // ---------- AI ----------
   function updateAI(dt) {
-    var ai = S.ai, k = S.aiSkill; // 0..1 skill scaling from level
+    var ai = S.ai, k = S.aiSkill, tune = S.aiTune; // tay nghề AI + thông số (rules.js aiTuning)
     ai.energy = Math.min(ENERGY_MAX, ai.energy + RULES.energyRate(S.time, S.overtime) * dt);
     ai.deployTmr -= dt; ai.fireTmr -= dt;
     if (ai.deployTmr <= 0) {
@@ -590,9 +591,12 @@
       // đặc công AI chỉ ra khi còn cột để phá và không quá 2 cái cùng lúc
       var nDig = 0; for (var q3 = 0; q3 < S.units.length; q3++) if (S.units[q3].side === 'R' && S.units[q3].ug) nDig++;
       var opts = (S.aiDeck || CARD_ORDER).filter(function (key) { return !(nDig >= 2 && key === 'sapper'); });
-      var choice = RULES.aiPick(opts, ai.energy, threat, k, costs);
+      var choice;
+      if (ai.want && opts.indexOf(ai.want) >= 0) choice = costs[ai.want] <= ai.energy ? { pick: ai.want } : { wait: true, want: ai.want };
+      else choice = RULES.aiPick(opts, ai.energy, threat, k, costs, null, tune.plan);
+      ai.want = choice.want || null;
       if (choice.pick) { ai.energy -= UNIT_TYPES[choice.pick].cost; spawnUnit('R', choice.pick); }
-      ai.deployTmr = choice.wait ? 0.4 : rand(4.2 - 3.2 * k, 6.0 - 4.4 * k);   // màn thấp: ra lính chậm, phí năng lượng ở trần
+      ai.deployTmr = choice.wait ? 0.4 : rand(tune.deploy[0], tune.deploy[1]);   // màn thấp: ra lính chậm, phí năng lượng ở trần
     }
     // Đặc công người chơi: mỗi cái AI quyết một lần có "săn" không (màn cao hay săn hơn) và
     // chỉ bắn MỘT phát xuống đất. Như người chơi, AI chỉ bắn được 60% sân phía mình
@@ -611,13 +615,13 @@
     var bl = S.balloon;
     if (bl && bl.aiTry == null) { bl.aiTry = rand(0, 1) < 0.2 + 0.5 * k; }
     if (ai.fireTmr <= 0) {
-      var scatter = brickW * (2.4 - 2.15 * k); // màn 1 bắn trượt nhiều, màn 20 gần như trúng
+      var scatter = brickW * tune.scatter; // màn 1 bắn trượt nhiều, màn 20 gần như trúng
       var fi = frontColumn(S.left);
       if (bl && bl.aiTry && !bl.aiShot && bl.x > W * 0.05 && bl.x < W * 0.6) {
         bl.aiShot = true;
         var px = bl.x, Tb = 0.6;
         for (var it = 0; it < 3; it++) { Tb = clamp(Math.abs(px - S.cannonE.x) / 360, 0.55, 1.5); px = bl.x + bl.dir * RULES.BALLOON.speed * Tb; }
-        var es = 30 * (1.2 - k);
+        var es = 30 * Math.max(0.15, 1.2 - k);
         fireCannon('R', px + rand(-es, es), bl.y - 6 + rand(-es, es) * 0.6);
       } else if (dig) {
         // bắn xuống đất ngay trên đầu hầm, đón đầu theo tốc độ đào
@@ -626,7 +630,7 @@
         var lead = dig.ph === 'tunnel' ? dig.dir * dig.t.speed * T : 0;
         var ds = brickW * (3.2 - 1.4 * k);
         fireCannon('R', Math.min(W * 0.6, dig.x + lead + rand(-ds, ds)), groundY);
-      } else if (S.outL && bricks(S.outL) > 0 && rand(0, 1) < 0.4) {
+      } else if (S.outL && bricks(S.outL) > 0 && rand(0, 1) < tune.outpost) {
         var oc = S.outL.cols[frontColumn(S.outL)];
         fireCannon('R', oc.x + brickW / 2 + rand(-scatter, scatter), groundY - oc.bricks.length * brickH * rand(0.3, 1.05));
       } else if (fi >= 0) {
@@ -635,7 +639,7 @@
         var ty = groundY - (col.bricks.length) * brickH * rand(0.35, 0.95);
         fireCannon('R', tx, ty);
       }
-      ai.fireTmr = rand(4.5 - 3.5 * k, 6.5 - 5.2 * k);
+      ai.fireTmr = rand(tune.fire[0], tune.fire[1]);
     }
   }
 
@@ -1126,7 +1130,7 @@
     ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2; ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd24a'; ctx.font = '900 11px -apple-system,sans-serif';
     var idx = RULES.ARENAS.map(function (a) { return a.id; }).indexOf(S.arena) + 1;
-    ctx.fillText(S.mode === 'standard' ? 'ĐẤU CHUẨN · ĐẤU TRƯỜNG ' + idx : 'ĐẤU TRƯỜNG ' + idx + ' · MÀN ' + S.level, 0, -13);
+    ctx.fillText(S.mode === 'standard' ? 'ĐẤU CHUẨN · ĐẤU TRƯỜNG ' + idx : 'ĐẤU TRƯỜNG ' + idx + ' · ' + (RULES.isBoss(S.level) ? '👑 TRÙM MÀN ' : 'MÀN ') + S.level, 0, -13);
     ctx.fillStyle = '#fff'; ctx.font = '900 22px -apple-system,sans-serif'; ctx.fillText(String(S.arenaName || '').toUpperCase(), 0, 9);
     ctx.restore();
   }
@@ -1500,10 +1504,11 @@
   function savedAmmo() { return RULES.fixAmmo(lsGet('cb_ammo', 'ball'), LEVEL); }
   function newGame(mode) {
     if (mode) MODE = mode;
-    var skill = RULES.skill(LEVEL);
+    // Chiến dịch: màn + trùm + phong độ. Đấu Chuẩn: một mức cố định.
+    var skill = MODE === 'standard' ? RULES.STANDARD_AI.skill : RULES.campaignSkill(LEVEL, FORM);
     SKIN = RULES.skinFor(SKIN_ID());
-    // Đấu trường theo màn; Đấu Chuẩn bốc ngẫu nhiên một đấu trường chỉ để đổi cảnh — AI vẫn đủ 6 quân như trước
-    // (aiDeck null ⇒ CARD_ORDER) để điểm bảng Chuẩn so được với nhau.
+    // Đấu trường theo màn; Đấu Chuẩn bốc ngẫu nhiên một đấu trường chỉ để đổi cảnh; AI (tay nghề + đội hình)
+    // cố định ở RULES.STANDARD_AI để điểm bảng Chuẩn so được với nhau.
     var arena = MODE === 'standard' ? RULES.ARENAS[Math.floor(Math.random() * RULES.ARENAS.length)] : RULES.arenaFor(LEVEL);
     S = {
       running: true, over: false, time: ROUND, energy: RULES.START_ENERGY, overtime: false, overtimeUsed: false, finalRush: false, otStart: null, result: null, cannonCd: 0, shake: 0,
@@ -1512,12 +1517,12 @@
       field: true, outL: buildOutpost('L'), outR: buildOutpost('R'), guards: [], tunnels: [], sapperN: 0,
       units: [], balls: [], arrows: [], parts: [], floats: [], dead: [],
       ai: { energy: RULES.START_ENERGY, deployTmr: rand(1.5, 2.5), fireTmr: rand(2, 3) },
-      aiSkill: skill, level: LEVEL, mode: MODE, lv: RULES.matchLevels(MODE, ownedLevels(), LEVEL),
+      aiSkill: skill, aiTune: RULES.aiTuning(skill), level: LEVEL, mode: MODE, lv: RULES.matchLevels(MODE, ownedLevels(), LEVEL),
       matchId: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), startedAt: Date.now(),
       score: 0, combo: 0, comboTmr: 0, aim: null, aimAngle: null,
       hpL: 1, hpR: 1, cardEls: null,
       // đấu trường + trang bị + khinh khí cầu
-      arena: arena.id, arenaName: arena.name, themeL: SKIN_ID(), themeR: arena.theme, aiDeck: MODE === 'standard' ? null : arena.ai.slice(),
+      arena: arena.id, arenaName: arena.name, themeL: SKIN_ID(), themeR: arena.theme, aiDeck: MODE === 'standard' ? RULES.STANDARD_AI.deck.slice() : RULES.aiDeck(LEVEL),
       deck: savedDeck(), ammo: savedAmmo(), ammoE: 'ball', bigL: 0, bigR: 0, shotN: 0,
       balloon: null, balloonT: RULES.BALLOON.first, balloonN: 0, balloonTip: false, rings: [], recoilL: 0, recoilR: 0
     };
@@ -1529,7 +1534,7 @@
     if (tips < 3 && S.deck.indexOf('sapper') >= 0) {   // 3 trận đầu có đặc công: giới thiệu hầm
       lsSet('cb_tip_tunnel', String(tips + 1));
       flashHint('MỚI ⛏️ Đặc công đào hầm sang phá lâu đài — bắn xuống đất để SẬP HẦM địch!', 4.2);
-    } else flashHint((MODE === 'standard' ? 'ĐẤU CHUẨN (mọi quân cấp 5)' : 'MÀN ' + LEVEL) + ' — kéo phía địch để ngắm bắn 💥');
+    } else flashHint((MODE === 'standard' ? 'ĐẤU CHUẨN (mọi quân cấp 5)' : (RULES.isBoss(LEVEL) ? '👑 TRÙM MÀN ' : 'MÀN ') + LEVEL) + ' — kéo phía địch để ngắm bắn 💥');
   }
   function endGame(result, ko) {
     if (S.over) return;
@@ -1551,7 +1556,8 @@
       if (md === 'standard') Promise.resolve(reported).then(submitBoards, submitBoards); else submitBoards();
       ArcadeGame.syncSave({ level: LEVEL, best: BEST });
     }
-    var leveledUp = false;
+    var leveledUp = false, form0 = FORM;
+    if (S.mode !== 'standard') { FORM = RULES.nextForm(FORM, result, S.hpL); lsSet('cb_form', String(FORM)); }
     if (S.mode === 'standard') { sfx(result === 'win' ? 'win' : 'lose'); }
     else if (result === 'win') { if (LEVEL < 20) { LEVEL++; leveledUp = true; } lsSet('cb_level', String(LEVEL)); sfx('win'); }
     else sfx('lose');
@@ -1565,6 +1571,9 @@
     document.getElementById('endLevel').textContent = S.mode === 'standard' ? 'Đấu Chuẩn — điểm vào bảng Chuẩn' : result === 'win'
       ? (leveledUp ? '⬆️ Lên Màn ' + LEVEL + '!' : 'Màn tối đa — Màn ' + LEVEL)
       : 'Vẫn ở Màn ' + LEVEL + ' — thử lại nhé';
+    // Nói thẳng khi độ khó đổi — người chơi biết luật thì không nghi game ăn gian.
+    if (S.mode !== 'standard' && FORM !== form0) document.getElementById('endLevel').textContent += FORM > form0
+      ? (FORM > 0 ? ' · 🔥 Thắng đậm, địch sẽ gắt hơn' : '') : ' · 🤝 Trận sau địch nhẹ tay hơn';
     showUnlocks(leveledUp ? RULES.unlocksAt(LEVEL) : []);
     var nextBtn = document.getElementById('againBtn');
     nextBtn.textContent = S.mode === 'standard' ? 'ĐẤU LẠI ↻' : result === 'win' ? 'MÀN TIẾP ▶' : 'THỬ LẠI ↻';
@@ -1631,6 +1640,7 @@
   if (/[?&]debug=1/.test(location.search)) window.__cb = {
     get S() { return S; }, newGame: newGame, RULES: RULES, endGame: endGame, get level() { return LEVEL; },
     setLevel: function (n) { LEVEL = clamp(n | 0, 1, 20); },
+    setForm: function (n) { FORM = n | 0; }, get form() { return FORM; },
     step: function (dt) { if (S && S.running && !S.over) update(dt); },
     deploy: function (k) { tryDeploy(k); },
     fire: function (x, y) { if (S.cannonCd <= 0) { fireCannon('L', x, y); S.cannonCd = cannonCd('L'); return true; } return false; },
